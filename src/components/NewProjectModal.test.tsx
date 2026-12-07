@@ -123,7 +123,7 @@ describe('NewProjectModal 3-step onboarding', () => {
       cols: 3,
       rows: 5,
       showHeader: false,
-      initialTheme: 'light',
+      theme: 'light',
     });
     expect(localStorage.getItem(HA_URL_STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem(HA_TOKEN_STORAGE_KEY)).toBeNull();

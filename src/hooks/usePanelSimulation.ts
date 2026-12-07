@@ -28,7 +28,6 @@ interface SimEntryOverride {
 interface UsePanelSimulationOptions {
   tiles: TileInstance[];
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
-  onToggleTheme: () => void;
 }
 
 function clampPercent(value: number): number {
@@ -36,9 +35,6 @@ function clampPercent(value: number): number {
 }
 
 export function getSimBindingKey(tile: TileInstance): string {
-  if (tile.type === 'theme_toggle') {
-    return '__theme_toggle__';
-  }
   const trimmedEntityId = tile.entityId?.trim();
   return trimmedEntityId ? trimmedEntityId : `tile:${tile.id}`;
 }
@@ -49,16 +45,10 @@ function resolveBaselineState(
 ): Omit<ResolvedTileSimState, 'isActionFeedbackActive'> & { lastNonZeroBrightness: number } {
   const resolvedEntity = entity ?? findMockEntity(tile.entityId);
   const naturalUnavailable =
-    tile.type !== 'theme_toggle' &&
     resolvedEntity !== undefined &&
     (resolvedEntity.state === 'unavailable' || resolvedEntity.state === 'unknown');
 
-  const baseIsOn =
-    tile.type === 'theme_toggle'
-      ? true
-      : resolvedEntity
-        ? resolvedEntity.state === 'on'
-        : true;
+  const baseIsOn = resolvedEntity ? resolvedEntity.state === 'on' : true;
 
   const rawBrightness = resolvedEntity?.attributes.brightnessPercent;
   const baseNonZeroBrightness =
@@ -87,7 +77,6 @@ function resolveBaselineState(
 export function usePanelSimulation({
   tiles,
   entitiesById,
-  onToggleTheme,
 }: UsePanelSimulationOptions) {
   const [overrides, setOverrides] = useState<Record<string, SimEntryOverride>>({});
   const [unavailableKeys, setUnavailableKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -124,8 +113,7 @@ export function usePanelSimulation({
       const baseline = resolveBaselineState(tile, resolvedEntity);
       const override = overrides[key];
 
-      const isFaultInjected =
-        tile.type !== 'theme_toggle' && (allUnavailable || unavailableKeys.has(key));
+      const isFaultInjected = allUnavailable || unavailableKeys.has(key);
       const unavailable = baseline.unavailable || isFaultInjected;
 
       const isOn = override?.isOn ?? baseline.isOn;
@@ -155,11 +143,6 @@ export function usePanelSimulation({
     (tile: TileInstance, entity?: HaCatalogEntity) => {
       const state = getTileSimState(tile, entity);
       if (state.unavailable) {
-        return;
-      }
-
-      if (tile.type === 'theme_toggle') {
-        onToggleTheme();
         return;
       }
 
@@ -199,7 +182,7 @@ export function usePanelSimulation({
         };
       });
     },
-    [entitiesById, getTileSimState, onToggleTheme]
+    [entitiesById, getTileSimState]
   );
 
   const setBrightness = useCallback(

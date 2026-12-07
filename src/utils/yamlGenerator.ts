@@ -414,99 +414,8 @@ function buildStyleDefinitionsLines(theme: ThemeMode): string[] {
   ];
 }
 
-function buildThemeUpdateActions(
-  theme: ThemeMode,
-  themeToggleTiles: TileWidgetIds[]
-): string[] {
+function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): string[] {
   const p = THEME_PALETTES[theme];
-  const moonGlyph = formatLvglGlyph(resolveMdiEntry('mdi:weather-night').codepoint);
-  const sunGlyph = formatLvglGlyph(resolveMdiEntry('mdi:white-balance-sunny').codepoint);
-
-  const lines: string[] = [
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.screen}`,
-    `          bg_color: ${toLvglHex(p.screenBg)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.header}`,
-    `          bg_color: ${toLvglHex(p.headerBg)}`,
-    `          border_color: ${toLvglHex(p.headerBorder)}`,
-    `          text_color: ${toLvglHex(p.headerText)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.tile}`,
-    `          bg_color: ${toLvglHex(p.tileBg)}`,
-    `          border_color: ${toLvglHex(p.tileBorder)}`,
-    `          text_color: ${toLvglHex(p.textPrimary)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.tileActive}`,
-    `          bg_color: ${toLvglHex(p.tileActiveBg)}`,
-    `          border_color: ${toLvglHex(p.tileActiveBorder)}`,
-    `          text_color: ${toLvglHex(p.textPrimary)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.tilePressed}`,
-    `          bg_color: ${toLvglHex(p.tilePressedBg)}`,
-    `          border_color: ${toLvglHex(p.tilePressedBorder)}`,
-    `          text_color: ${toLvglHex(p.textPrimary)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.tileUnavailable}`,
-    `          bg_color: ${toLvglHex(p.tileUnavailableBg)}`,
-    `          border_color: ${toLvglHex(p.tileUnavailableBorder)}`,
-    `          text_color: ${toLvglHex(p.textUnavailable)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.textPrimary}`,
-    `          text_color: ${toLvglHex(p.textPrimary)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.textMuted}`,
-    `          text_color: ${toLvglHex(p.textMuted)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.textUnavailable}`,
-    `          text_color: ${toLvglHex(p.textUnavailable)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.subpill}`,
-    `          bg_color: ${toLvglHex(p.subPillBg)}`,
-    `          text_color: ${toLvglHex(p.subPillText)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.subpillPressed}`,
-    `          bg_color: ${toLvglHex(p.subPillPressedBg)}`,
-    `          text_color: ${toLvglHex(p.subPillText)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.amberPill}`,
-    `          bg_color: ${toLvglHex(p.amber.softBg)}`,
-    `          text_color: ${toLvglHex(p.amber.text)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.skyPill}`,
-    `          bg_color: ${toLvglHex(p.sky.softBg)}`,
-    `          text_color: ${toLvglHex(p.sky.text)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.indigoPill}`,
-    `          bg_color: ${toLvglHex(p.indigo.softBg)}`,
-    `          text_color: ${toLvglHex(p.indigo.text)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.sliderTrack}`,
-    `          bg_color: ${toLvglHex(p.sliderTrackBg)}`,
-    '      - lvgl.style.update:',
-    `          id: ${STYLE_IDS.modalCard}`,
-    `          bg_color: ${toLvglHex(p.modalBg)}`,
-    `          border_color: ${toLvglHex(p.modalBorder)}`,
-    `          text_color: ${toLvglHex(p.textPrimary)}`,
-  ];
-
-  for (const tw of themeToggleTiles) {
-    lines.push('      - lvgl.label.update:');
-    lines.push(`          id: ${tw.iconLblId}`);
-    lines.push(`          text: "${theme === 'dark' ? moonGlyph : sunGlyph}"`);
-    if (tw.subLblId) {
-      lines.push('      - lvgl.label.update:');
-      lines.push(`          id: ${tw.subLblId}`);
-      lines.push(`          text: ${theme === 'dark' ? '"Dark mode"' : '"Light mode"'}`);
-    }
-  }
-
-  lines.push('      - lvgl.widget.redraw:');
-  return lines;
-}
-
-function buildTopLayerDimmerModal(geometry: CanvasGeometry, initialTheme: ThemeMode): string[] {
-  const p = THEME_PALETTES[initialTheme];
   const brightGlyph = formatLvglGlyph(resolveMdiEntry('mdi:brightness-6').codepoint);
   const closeGlyph = formatLvglGlyph(resolveMdiEntry('mdi:close').codepoint);
   const innerWidth = GEOMETRY_TOKENS.modalWidthPx - GEOMETRY_TOKENS.modalPadPx * 2;
@@ -521,8 +430,8 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, initialTheme: ThemeM
     '          y: 0',
     `          width: ${geometry.screenWidth}`,
     `          height: ${geometry.screenHeight}`,
-    '          bg_color: 0x06070A',
-    '          bg_opa: 68%',
+    `          bg_color: ${toLvglHex(p.modalBackdropHex)}`,
+    `          bg_opa: ${p.modalBackdropOpaPct}%`,
     '          border_width: 0',
     '          radius: 0',
     '          scrollable: false',
@@ -697,18 +606,17 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, initialTheme: ThemeM
 function buildTileWidgetLines(
   tw: TileWidgetIds,
   geometry: CanvasGeometry,
-  initialTheme: ThemeMode,
+  theme: ThemeMode,
   entitySub?: EntitySubscription
 ): string[] {
   const { tile, isCompact, isLarge, normalGlyph, iconFontId, labelFontId, padAll, iconBoxSize } =
     tw;
   const rect = computeTileRect(geometry, tile);
-  const p = THEME_PALETTES[initialTheme];
+  const p = THEME_PALETTES[theme];
   const entityId = tile.entityId?.trim();
   const isToggleOrDimmer = tile.type === 'toggle' || tile.type === 'dimmer';
   const isActionTile = tile.type === 'action';
-  const isThemeTile = tile.type === 'theme_toggle';
-  const isClickableCard = isToggleOrDimmer || isActionTile || isThemeTile;
+  const isClickableCard = isToggleOrDimmer || isActionTile;
 
   const lines: string[] = [
     `            # Tile ${tile.id} (${tile.type} @ col ${tile.col}, row ${tile.row}, ${tile.colSpan}x${tile.rowSpan}, ${rect.width}x${rect.height}px)`,
@@ -734,16 +642,11 @@ function buildTileWidgetLines(
     lines.push('                pressed:');
     lines.push(`                  styles: ${STYLE_IDS.tilePressed}`);
   }
-  if (tile.type !== 'theme_toggle') {
-    lines.push('                disabled:');
-    lines.push(`                  styles: ${STYLE_IDS.tileUnavailable}`);
-  }
+  lines.push('                disabled:');
+  lines.push(`                  styles: ${STYLE_IDS.tileUnavailable}`);
 
   // Card-level interaction handlers
-  if (isThemeTile) {
-    lines.push('                on_short_click:');
-    lines.push('                  - script.execute: toggle_panel_theme');
-  } else if (tile.type === 'toggle' && entityId) {
+  if (tile.type === 'toggle' && entityId) {
     lines.push('                on_short_click:');
     lines.push('                  - homeassistant.action:');
     lines.push('                      action: homeassistant.toggle');
@@ -1263,60 +1166,6 @@ function buildTileWidgetLines(
       `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
       `                      styles: ${STYLE_IDS.textMuted}`
     );
-  } else {
-    // theme_toggle
-    const initialGlyph =
-      initialTheme === 'dark'
-        ? formatLvglGlyph(resolveMdiEntry('mdi:weather-night').codepoint)
-        : formatLvglGlyph(resolveMdiEntry('mdi:white-balance-sunny').codepoint);
-    const initialSub = initialTheme === 'dark' ? 'Dark mode' : 'Light mode';
-    lines.push(
-      '                  - obj:',
-      `                      id: ${tw.iconBoxId}`,
-      '                      align: TOP_LEFT',
-      `                      width: ${iconBoxSize}`,
-      `                      height: ${iconBoxSize}`,
-      `                      styles: ${STYLE_IDS.amberPill}`,
-      '                      clickable: false',
-      '                      scrollable: false',
-      '                      widgets:',
-      '                        - label:',
-      `                            id: ${tw.iconLblId}`,
-      '                            align: CENTER',
-      `                            text: "${initialGlyph}"`,
-      `                            text_font: ${iconFontId}`,
-      '                  - obj:',
-      `                      id: ${tw.badgeBoxId}`,
-      '                      align: TOP_RIGHT',
-      '                      width: 40',
-      '                      height: 20',
-      `                      styles: ${STYLE_IDS.subpill}`,
-      '                      clickable: false',
-      '                      scrollable: false',
-      '                      widgets:',
-      '                        - label:',
-      `                            id: ${tw.badgeLblId}`,
-      '                            align: CENTER',
-      '                            text: "Panel"',
-      `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      '                  - label:',
-      `                      id: ${tw.titleLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      y: -14',
-      '                      width: 100%',
-      '                      long_mode: DOT',
-      `                      text: ${quoteYamlString(tile.label)}`,
-      `                      text_font: ${labelFontId}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`,
-      '                  - label:',
-      `                      id: ${tw.subLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      width: 100%',
-      '                      long_mode: DOT',
-      `                      text: ${quoteYamlString(initialSub)}`,
-      `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      `                      styles: ${STYLE_IDS.textMuted}`
-    );
   }
 
   return lines;
@@ -1641,6 +1490,8 @@ export function generatePanelYaml(project: CanvasProject): string {
   const board = getBoardPreset(project.boardId);
   const geometry = computeCanvasGeometry(board, project.grid, project.showHeader);
   const hasIdleSleep = project.sleepTimeoutSeconds > 0;
+  const theme = project.theme;
+  const palette = THEME_PALETTES[theme];
 
   const reservedIds = [
     'panel_display',
@@ -1650,12 +1501,8 @@ export function generatePanelYaml(project: CanvasProject): string {
     'backlight_pwm',
     'display_backlight',
     'ha_time',
-    'panel_dark_mode',
     'active_dimmer_entity',
     'active_dimmer_is_on',
-    'apply_dark_theme',
-    'apply_light_theme',
-    'toggle_panel_theme',
     'header_status_dot',
     'header_clock_label',
     'dimmer_modal_backdrop',
@@ -1708,12 +1555,12 @@ export function generatePanelYaml(project: CanvasProject): string {
         titleLblId: registry.allocate('title_lbl', tileTag),
       };
 
-      if (tile.type === 'toggle' || tile.type === 'dimmer' || tile.type === 'action' || tile.type === 'theme_toggle') {
+      if (tile.type === 'toggle' || tile.type === 'dimmer' || tile.type === 'action') {
         tw.badgeBoxId = registry.allocate('badge_box', tileTag);
         tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
       }
 
-      if (tile.type === 'toggle' || tile.type === 'action' || tile.type === 'theme_toggle') {
+      if (tile.type === 'toggle' || tile.type === 'action') {
         tw.subLblId = registry.allocate('sub_lbl', tileTag);
       } else if (tile.type === 'dimmer') {
         tw.subLblId = registry.allocate('sub_lbl', tileTag);
@@ -1743,7 +1590,7 @@ export function generatePanelYaml(project: CanvasProject): string {
       allTileWidgets.push(tw);
 
       const entityId = tile.entityId?.trim();
-      if (entityId && tile.type !== 'theme_toggle') {
+      if (entityId) {
         let sub = subscriptionsByEntity.get(entityId);
         if (!sub) {
           sub = {
@@ -1774,7 +1621,6 @@ export function generatePanelYaml(project: CanvasProject): string {
   }
 
   const subscriptions = Array.from(subscriptionsByEntity.values());
-  const themeToggleTiles = allTileWidgets.filter((tw) => tw.tile.type === 'theme_toggle');
   const { extraTextGlyphs, mdiGlyphs, mdiFonts } = collectProjectFontsAndGlyphs(
     project,
     allTileWidgets
@@ -1789,16 +1635,6 @@ export function generatePanelYaml(project: CanvasProject): string {
     'esphome:',
     `  name: ${project.deviceName}`,
     `  friendly_name: ${quoteYamlString(project.name)}`,
-    '  on_boot:',
-    '    priority: -100',
-    '    then:',
-    '      - if:',
-    '          condition:',
-    "            lambda: 'return id(panel_dark_mode);'",
-    '          then:',
-    '            - script.execute: apply_dark_theme',
-    '          else:',
-    '            - script.execute: apply_light_theme',
     '',
     'esp32:',
     '  board: esp32-s3-devkitc-1',
@@ -1832,11 +1668,11 @@ export function generatePanelYaml(project: CanvasProject): string {
       '  on_client_connected:',
       '    - lvgl.widget.update:',
       '        id: header_status_dot',
-      `        bg_color: ${toLvglHex(THEME_PALETTES.dark.statusOnline)}`,
+      `        bg_color: ${toLvglHex(palette.statusOnline)}`,
       '  on_client_disconnected:',
       '    - lvgl.widget.update:',
       '        id: header_status_dot',
-      '        bg_color: 0x71717A'
+      `        bg_color: ${toLvglHex(palette.headerMutedText)}`
     );
   }
 
@@ -1962,10 +1798,6 @@ export function generatePanelYaml(project: CanvasProject): string {
   lines.push(
     '',
     'globals:',
-    '  - id: panel_dark_mode',
-    '    type: bool',
-    '    restore_value: true',
-    `    initial_value: '${project.initialTheme === 'dark' ? 'true' : 'false'}'`,
     '  - id: active_dimmer_entity',
     '    type: std::string',
     '    restore_value: false',
@@ -2031,28 +1863,6 @@ export function generatePanelYaml(project: CanvasProject): string {
 
   lines.push(
     '',
-    'script:',
-    '  - id: apply_dark_theme',
-    '    then:',
-    ...buildThemeUpdateActions('dark', themeToggleTiles),
-    '  - id: apply_light_theme',
-    '    then:',
-    ...buildThemeUpdateActions('light', themeToggleTiles),
-    '  - id: toggle_panel_theme',
-    '    then:',
-    '      - lambda: |-',
-    '          id(panel_dark_mode) = !id(panel_dark_mode);',
-    '      - if:',
-    '          condition:',
-    "            lambda: 'return id(panel_dark_mode);'",
-    '          then:',
-    '            - script.execute: apply_dark_theme',
-    '          else:',
-    '            - script.execute: apply_light_theme'
-  );
-
-  lines.push(
-    '',
     'lvgl:',
     '  displays:',
     '    - panel_display',
@@ -2073,9 +1883,9 @@ export function generatePanelYaml(project: CanvasProject): string {
   }
 
   lines.push('  style_definitions:');
-  lines.push(...buildStyleDefinitionsLines(project.initialTheme));
+  lines.push(...buildStyleDefinitionsLines(theme));
 
-  lines.push(...buildTopLayerDimmerModal(geometry, project.initialTheme));
+  lines.push(...buildTopLayerDimmerModal(geometry, theme));
 
   lines.push('  pages:');
 
@@ -2107,7 +1917,7 @@ export function generatePanelYaml(project: CanvasProject): string {
         `                  width: ${GEOMETRY_TOKENS.headerStatusDotPx}`,
         `                  height: ${GEOMETRY_TOKENS.headerStatusDotPx}`,
         `                  radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
-        '                  bg_color: 0x71717A',
+        `                  bg_color: ${toLvglHex(palette.headerMutedText)}`,
         '                  bg_opa: COVER',
         '                  border_width: 0',
         '                  clickable: false',
@@ -2119,13 +1929,13 @@ export function generatePanelYaml(project: CanvasProject): string {
         '                  long_mode: DOT',
         `                  text: ${quoteYamlString(project.name)}`,
         `                  text_font: ${INTER_FONT_TOKENS.labelWide.id}`,
-        `                  styles: ${STYLE_IDS.textPrimary}`,
+        `                  text_color: ${toLvglHex(palette.headerText)}`,
         '              - label:',
         ...(pIdx === 0 ? ['                  id: header_clock_label'] : []),
         '                  align: RIGHT_MID',
         '                  text: "--:--"',
         `                  text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
-        `                  styles: ${STYLE_IDS.textMuted}`
+        `                  text_color: ${toLvglHex(palette.headerMutedText)}`
       );
     }
 
@@ -2155,7 +1965,7 @@ export function generatePanelYaml(project: CanvasProject): string {
       lines.push('            widgets:');
       for (const tw of widgets) {
         const sub = tw.tile.entityId ? subscriptionsByEntity.get(tw.tile.entityId.trim()) : undefined;
-        lines.push(...buildTileWidgetLines(tw, geometry, project.initialTheme, sub));
+        lines.push(...buildTileWidgetLines(tw, geometry, theme, sub));
       }
     }
   }

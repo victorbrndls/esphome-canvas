@@ -33,7 +33,7 @@ export interface NewProjectFormValues {
   cols: number;
   rows: number;
   showHeader: boolean;
-  initialTheme: ThemeMode;
+  theme: ThemeMode;
 }
 
 interface NewProjectModalProps {
@@ -69,7 +69,7 @@ export function NewProjectModal({
   const [cols, setCols] = useState(defaultBoard.defaultGrid.cols);
   const [rows, setRows] = useState(defaultBoard.defaultGrid.rows);
   const [showHeader, setShowHeader] = useState(true);
-  const [initialTheme, setInitialTheme] = useState<ThemeMode>('dark');
+  const [theme, setTheme] = useState<ThemeMode>('dark');
   const [nameError, setNameError] = useState<string | null>(null);
 
   const [haUrlInput, setHaUrlInput] = useState('');
@@ -104,7 +104,7 @@ export function NewProjectModal({
     setCols(initialBoard.defaultGrid.cols);
     setRows(initialBoard.defaultGrid.rows);
     setShowHeader(true);
-    setInitialTheme('dark');
+    setTheme('dark');
     setNameError(null);
     setHaUrlInput(stored?.url ?? '');
     setHaTokenInput(stored?.token ?? '');
@@ -147,7 +147,7 @@ export function NewProjectModal({
     cols: clampGridValue(cols),
     rows: clampGridValue(rows),
     showHeader,
-    initialTheme,
+    theme,
   });
 
   const handleSelectBoard = (nextBoardId: string) => {
@@ -222,7 +222,7 @@ export function NewProjectModal({
     setStep(targetStep);
   };
 
-  const isPreviewDark = initialTheme === 'dark';
+  const isPreviewDark = theme === 'dark';
 
   return (
     <div
@@ -554,17 +554,17 @@ export function NewProjectModal({
                   </label>
                 </div>
 
-                {/* Initial Panel Theme */}
+                {/* Panel Theme */}
                 <div>
                   <span className="block text-xs font-medium text-zinc-300">
-                    Initial Panel Theme
+                    Panel Theme
                   </span>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
                     <button
                       type="button"
-                      onClick={() => setInitialTheme('dark')}
+                      onClick={() => setTheme('dark')}
                       className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                        initialTheme === 'dark'
+                        theme === 'dark'
                           ? 'bg-zinc-800 text-zinc-100 shadow-xs'
                           : 'text-zinc-400 hover:text-zinc-200'
                       }`}
@@ -574,9 +574,9 @@ export function NewProjectModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setInitialTheme('light')}
+                      onClick={() => setTheme('light')}
                       className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                        initialTheme === 'light'
+                        theme === 'light'
                           ? 'bg-zinc-800 text-zinc-100 shadow-xs'
                           : 'text-zinc-400 hover:text-zinc-200'
                       }`}

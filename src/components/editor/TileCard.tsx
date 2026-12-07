@@ -1,5 +1,4 @@
 import { DragEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useState } from 'react';
-import { mdiWeatherNight, mdiWhiteBalanceSunny } from '@mdi/js';
 import { resolveMdiPath } from '../../data/mdiIcons';
 import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
 import { CanvasMode, CoverCommand, ResolvedTileSimState } from '../../hooks/usePanelSimulation';
@@ -61,7 +60,6 @@ export function TileCard({
   onSimCoverCommand,
   onSimAction,
 }: TileCardProps) {
-  const isDark = panelTheme === 'dark';
   const palette = THEME_PALETTES[panelTheme];
   const resolvedEntity = entity ?? findMockEntity(tile.entityId);
   const isCompact = tile.colSpan === 1 && tile.rowSpan === 1;
@@ -97,17 +95,14 @@ export function TileCard({
 
   const unavailable = isSimulate
     ? Boolean(simState?.unavailable)
-    : tile.type !== 'theme_toggle' &&
-      resolvedEntity !== undefined &&
+    : resolvedEntity !== undefined &&
       (resolvedEntity.state === 'unavailable' || resolvedEntity.state === 'unknown');
 
   const isOn = isSimulate
     ? (simState?.isOn ?? true)
-    : tile.type === 'theme_toggle'
-      ? true
-      : resolvedEntity
-        ? resolvedEntity.state === 'on'
-        : true;
+    : resolvedEntity
+      ? resolvedEntity.state === 'on'
+      : true;
 
   const brightness = isSimulate
     ? (simState?.brightness ?? 75)
@@ -159,12 +154,7 @@ export function TileCard({
       ? GEOMETRY_TOKENS.tilePressedBorderWidthPx
       : GEOMETRY_TOKENS.tileBorderWidthPx;
 
-  const iconPath =
-    tile.type === 'theme_toggle'
-      ? isDark
-        ? mdiWeatherNight
-        : mdiWhiteBalanceSunny
-      : resolveMdiPath(tile.icon);
+  const iconPath = resolveMdiPath(tile.icon);
 
   const unavailableIconPath = resolveMdiPath('mdi:alert-circle-outline');
 
@@ -191,7 +181,7 @@ export function TileCard({
     if (unavailable) {
       return;
     }
-    if (tile.type === 'toggle' || tile.type === 'dimmer' || tile.type === 'theme_toggle') {
+    if (tile.type === 'toggle' || tile.type === 'dimmer') {
       onSimToggle?.();
     } else if (tile.type === 'action') {
       onSimAction?.();
@@ -201,8 +191,7 @@ export function TileCard({
   const supportsWholeTileTap =
     tile.type === 'toggle' ||
     tile.type === 'dimmer' ||
-    tile.type === 'action' ||
-    tile.type === 'theme_toggle';
+    tile.type === 'action';
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!isSimulate || unavailable || !supportsWholeTileTap) {
@@ -725,54 +714,6 @@ export function TileCard({
                   : tile.entityId?.startsWith('script.')
                     ? 'Script'
                     : 'Scene'}
-            </div>
-          </div>
-        </>
-      );
-    }
-
-    if (tile.type === 'theme_toggle') {
-      return (
-        <>
-          <div className="flex items-start justify-between gap-1">
-            <div
-              className="flex shrink-0 items-center justify-center"
-              style={{
-                width: GEOMETRY_TOKENS.iconBoxCompactPx,
-                height: GEOMETRY_TOKENS.iconBoxCompactPx,
-                borderRadius: GEOMETRY_TOKENS.iconBoxRadiusPx,
-                backgroundColor: palette.amber.softBg,
-                color: palette.amber.text,
-              }}
-            >
-              <MdiIcon path={iconPath} size={MDI_FONT_TOKENS.md.sizePx} />
-            </div>
-            <span
-              style={{
-                ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-                borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
-                paddingInline: GEOMETRY_TOKENS.badgePadXPx,
-                paddingBlock: GEOMETRY_TOKENS.badgePadYPx,
-                backgroundColor: palette.subPillBg,
-                color: palette.subPillText,
-              }}
-            >
-              Panel
-            </span>
-          </div>
-          <div className="min-w-0">
-            <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelCompact)}>
-              {tile.label}
-            </div>
-            <div
-              className="mt-0.5 truncate"
-              style={{
-                ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-                fontWeight: 500,
-                color: palette.textMuted,
-              }}
-            >
-              {isDark ? 'Dark mode' : 'Light mode'}
             </div>
           </div>
         </>

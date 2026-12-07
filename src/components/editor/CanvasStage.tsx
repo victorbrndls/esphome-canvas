@@ -9,7 +9,7 @@ import {
   mdiWhiteBalanceSunny,
 } from '@mdi/js';
 import { getBoardPreset } from '../../data/boards';
-import { HaCatalogEntity, PANEL_CONTROLS, findMockEntity } from '../../data/mockEntities';
+import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
 import { CanvasMode, getSimBindingKey, usePanelSimulation } from '../../hooks/usePanelSimulation';
 import {
   GEOMETRY_TOKENS,
@@ -23,7 +23,6 @@ import { GridRect, canPlaceTile } from '../../utils/gridLayout';
 import {
   resolveCatalogDropSpan,
   resolveEntityTileBlueprint,
-  resolvePanelControlBlueprint,
 } from '../../utils/tileCatalog';
 import { MdiIcon } from '../MdiIcon';
 import { DimmerModal } from './DimmerModal';
@@ -35,11 +34,11 @@ interface CanvasStageProps {
   tiles: TileInstance[];
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
   selectedTileId: string | null;
-  previewTheme: ThemeMode;
+  theme: ThemeMode;
   mode?: CanvasMode;
   activeDrag: CanvasDragItem | null;
   onModeChange?: (mode: CanvasMode) => void;
-  onPreviewThemeChange: (theme: ThemeMode) => void;
+  onThemeChange: (theme: ThemeMode) => void;
   onSelectTile: (tileId: string | null) => void;
   onStartDragTile: (dragItem: CanvasDragItem) => void;
   onEndDrag: () => void;
@@ -99,11 +98,11 @@ export function CanvasStage({
   tiles,
   entitiesById,
   selectedTileId,
-  previewTheme,
+  theme,
   mode: controlledMode,
   activeDrag,
   onModeChange,
-  onPreviewThemeChange,
+  onThemeChange,
   onSelectTile,
   onStartDragTile,
   onEndDrag,
@@ -124,9 +123,9 @@ export function CanvasStage({
     onModeChange?.(nextMode);
   };
 
-  const isDark = previewTheme === 'dark';
+  const isDark = theme === 'dark';
   const isSimulate = mode === 'simulate';
-  const palette = THEME_PALETTES[previewTheme];
+  const palette = THEME_PALETTES[theme];
   const geometry = useMemo(
     () => computeCanvasGeometry(board, project.grid, project.showHeader),
     [board, project.grid, project.showHeader]
@@ -135,16 +134,12 @@ export function CanvasStage({
   const simulation = usePanelSimulation({
     tiles,
     entitiesById,
-    onToggleTheme: () => onPreviewThemeChange(isDark ? 'light' : 'dark'),
   });
 
   const faultTargetOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: Array<{ key: string; label: string }> = [];
     for (const tile of tiles) {
-      if (tile.type === 'theme_toggle') {
-        continue;
-      }
       const key = getSimBindingKey(tile);
       if (seen.has(key)) {
         continue;
@@ -189,26 +184,6 @@ export function CanvasStage({
       return {
         rect,
         valid: canPlaceTile(tiles, rect, project.grid, tile.id),
-      };
-    }
-
-    if (dragItem.kind === 'catalog-control') {
-      const control = PANEL_CONTROLS.find((item) => item.type === dragItem.controlType);
-      if (!control) {
-        return null;
-      }
-      const blueprint = resolvePanelControlBlueprint(control);
-      const resolvedSpan = resolveCatalogDropSpan(blueprint, cell, tiles, project.grid);
-      const span = resolvedSpan ?? blueprint.preferredSpan;
-      const rect: GridRect = {
-        col: cell.col,
-        row: cell.row,
-        colSpan: span.colSpan,
-        rowSpan: span.rowSpan,
-      };
-      return {
-        rect,
-        valid: resolvedSpan !== null,
       };
     }
 
@@ -402,7 +377,7 @@ export function CanvasStage({
           <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1">
             <button
               type="button"
-              onClick={() => onPreviewThemeChange('dark')}
+              onClick={() => onThemeChange('dark')}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                 isDark
                   ? 'bg-zinc-800 text-zinc-100'
@@ -414,7 +389,7 @@ export function CanvasStage({
             </button>
             <button
               type="button"
-              onClick={() => onPreviewThemeChange('light')}
+              onClick={() => onThemeChange('light')}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                 !isDark
                   ? 'bg-zinc-100 text-zinc-900'
@@ -590,7 +565,7 @@ export function CanvasStage({
                   key={tile.id}
                   tile={tile}
                   entity={entity}
-                  panelTheme={previewTheme}
+                  panelTheme={theme}
                   mode={mode}
                   isSelected={tile.id === selectedTileId}
                   simState={simState}
@@ -627,7 +602,7 @@ export function CanvasStage({
                   }}
                 >
                   <p style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}>
-                    Drag entities or Panel Controls here
+                    Drag Home Assistant entities here
                   </p>
                   <p
                     className="mt-1"
@@ -647,7 +622,7 @@ export function CanvasStage({
           {activeModalTile && activeModalSimState && (
             <DimmerModal
               tile={activeModalTile}
-              panelTheme={previewTheme}
+              panelTheme={theme}
               isOn={activeModalSimState.isOn}
               brightness={activeModalSimState.brightness}
               onToggle={() => simulation.toggleTile(activeModalTile, activeModalEntity)}

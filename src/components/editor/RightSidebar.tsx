@@ -55,7 +55,6 @@ const TILE_TYPE_LABELS: Record<TileInstance['type'], string> = {
   cover: 'Blind / Cover',
   sensor: 'Sensor',
   action: 'Scene / Script',
-  theme_toggle: 'Theme Toggle',
 };
 
 export function RightSidebar({
@@ -144,36 +143,28 @@ export function RightSidebar({
           <label htmlFor="tile-entity-input" className="block text-xs font-medium text-zinc-300">
             Entity ID
           </label>
-          {tile.type === 'theme_toggle' ? (
-            <div className="mt-1.5 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-400">
-              Built-in local panel control (no Home Assistant entity needed)
-            </div>
-          ) : (
-            <>
-              <input
-                id="tile-entity-input"
-                type="text"
-                list="mock-ha-entities-datalist"
-                value={tile.entityId ?? ''}
-                placeholder="e.g. light.living_room_ceiling"
-                onChange={(event) => {
-                  const nextEntityId = event.target.value;
-                  onUpdateTile(tile.id, (prev) => ({
-                    ...prev,
-                    entityId: nextEntityId || undefined,
-                  }));
-                }}
-                className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
-              />
-              <datalist id="mock-ha-entities-datalist">
-                {catalogEntities.map((entity) => (
-                  <option key={entity.entityId} value={entity.entityId}>
-                    {entity.friendlyName}
-                  </option>
-                ))}
-              </datalist>
-            </>
-          )}
+          <input
+            id="tile-entity-input"
+            type="text"
+            list="mock-ha-entities-datalist"
+            value={tile.entityId ?? ''}
+            placeholder="e.g. light.living_room_ceiling"
+            onChange={(event) => {
+              const nextEntityId = event.target.value;
+              onUpdateTile(tile.id, (prev) => ({
+                ...prev,
+                entityId: nextEntityId || undefined,
+              }));
+            }}
+            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+          />
+          <datalist id="mock-ha-entities-datalist">
+            {catalogEntities.map((entity) => (
+              <option key={entity.entityId} value={entity.entityId}>
+                {entity.friendlyName}
+              </option>
+            ))}
+          </datalist>
         </div>
 
         {/* MDI Icon */}
@@ -549,17 +540,17 @@ export function RightSidebar({
           </label>
         </div>
 
-        {/* Initial Theme */}
+        {/* Panel Theme */}
         <div>
-          <span className="block text-xs font-medium text-zinc-300">Initial Theme</span>
+          <span className="block text-xs font-medium text-zinc-300">Panel Theme</span>
           <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 p-1">
             {(['dark', 'light'] as ThemeMode[]).map((mode) => {
-              const active = project.initialTheme === mode;
+              const active = project.theme === mode;
               return (
                 <button
                   key={mode}
                   type="button"
-                  onClick={() => onUpdateProject((prev) => ({ ...prev, initialTheme: mode }))}
+                  onClick={() => onUpdateProject((prev) => ({ ...prev, theme: mode }))}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
                     active ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
                   }`}

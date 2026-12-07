@@ -25,14 +25,6 @@ export interface HaCatalogEntity {
   };
 }
 
-export interface PanelControlDefinition {
-  type: 'theme_toggle';
-  label: string;
-  description: string;
-  icon: string;
-  defaultSpan: { colSpan: 1 | 2; rowSpan: 1 | 2 };
-}
-
 export const DOMAIN_DISPLAY_LABELS: Record<HaEntityDomain, string> = {
   light: 'Light',
   switch: 'Switch',
@@ -42,16 +34,6 @@ export const DOMAIN_DISPLAY_LABELS: Record<HaEntityDomain, string> = {
   scene: 'Scene',
   script: 'Script',
 };
-
-export const PANEL_CONTROLS: PanelControlDefinition[] = [
-  {
-    type: 'theme_toggle',
-    label: 'Theme',
-    description: 'Switch Light & Dark themes locally on the panel',
-    icon: 'mdi:theme-light-dark',
-    defaultSpan: { colSpan: 1, rowSpan: 1 },
-  },
-];
 
 export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
   {

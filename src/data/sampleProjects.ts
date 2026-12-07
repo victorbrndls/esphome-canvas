@@ -15,7 +15,7 @@ export function createSampleRoomProject(): CanvasProject {
       rows: 4,
     },
     showHeader: true,
-    initialTheme: 'dark',
+    theme: 'dark',
     sleepTimeoutSeconds: 120,
     pages: [
       {
@@ -42,16 +42,6 @@ export function createSampleRoomProject(): CanvasProject {
             col: 1,
             row: 0,
             colSpan: 2,
-            rowSpan: 1,
-          },
-          {
-            id: 'tile-theme-toggle',
-            type: 'theme_toggle',
-            label: 'Theme',
-            icon: 'mdi:theme-light-dark',
-            col: 3,
-            row: 0,
-            colSpan: 1,
             rowSpan: 1,
           },
           {

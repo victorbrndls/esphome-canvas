@@ -28,7 +28,6 @@ import {
   mdiSleep,
   mdiSpeaker,
   mdiTelevision,
-  mdiThemeLightDark,
   mdiThermometer,
   mdiToggleSwitchOutline,
   mdiWaterPercent,
@@ -70,7 +69,6 @@ export const CURATED_MDI_ICONS: MdiIconEntry[] = [
   { id: 'mdi:palette-outline', label: 'Scene', path: mdiPaletteOutline, codepoint: 0xf0e0c },
   { id: 'mdi:play-circle-outline', label: 'Play / Run', path: mdiPlayCircleOutline, codepoint: 0xf040d },
   { id: 'mdi:script-text-outline', label: 'Script', path: mdiScriptTextOutline, codepoint: 0xf0bc3 },
-  { id: 'mdi:theme-light-dark', label: 'Theme Toggle', path: mdiThemeLightDark, codepoint: 0xf050e },
   { id: 'mdi:weather-night', label: 'Night', path: mdiWeatherNight, codepoint: 0xf0594 },
   { id: 'mdi:white-balance-sunny', label: 'Sunny', path: mdiWhiteBalanceSunny, codepoint: 0xf05a8 },
   { id: 'mdi:sleep', label: 'Sleep', path: mdiSleep, codepoint: 0xf04b2 },
@@ -140,16 +138,12 @@ export function collectProjectMdiGlyphs(tiles: TileInstance[]): MdiIconEntry[] {
 
   for (const tile of tiles) {
     addEntry(resolveMdiEntry(tile.icon));
-    if (tile.type === 'theme_toggle') {
-      addEntry(resolveMdiEntry('mdi:weather-night'));
-      addEntry(resolveMdiEntry('mdi:white-balance-sunny'));
-    }
     if (tile.type === 'dimmer' && tile.colSpan === 1 && tile.rowSpan === 1) {
       addEntry(resolveMdiEntry('mdi:close'));
     }
   }
 
-  if (tiles.some((tile) => tile.type !== 'theme_toggle')) {
+  if (tiles.length > 0) {
     addEntry(resolveMdiEntry('mdi:alert-circle-outline'));
   }
 

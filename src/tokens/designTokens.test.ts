@@ -99,6 +99,8 @@ describe('shared design tokens & pixel geometry', () => {
       expect(palette.amber.solid).toMatch(hexPattern);
       expect(palette.sky.solid).toMatch(hexPattern);
       expect(palette.indigo.solid).toMatch(hexPattern);
+      expect(palette.modalBackdropHex).toMatch(hexPattern);
+      expect(palette.modalBackdropOpaPct).toBe(theme === 'dark' ? 68 : 45);
     }
 
     expect(INTER_FONT_TOKENS.caption.sizePx).toBe(10);
@@ -135,22 +137,10 @@ describe('shared design tokens & pixel geometry', () => {
         colSpan: 1,
         rowSpan: 1,
       },
-      {
-        id: 't2',
-        type: 'theme_toggle',
-        label: 'Theme',
-        icon: 'mdi:theme-light-dark',
-        col: 1,
-        row: 0,
-        colSpan: 1,
-        rowSpan: 1,
-      },
     ];
     const glyphs = collectProjectMdiGlyphs(sampleTiles).map((g) => g.id);
     expect(glyphs).toContain('mdi:floor-lamp');
-    expect(glyphs).toContain('mdi:theme-light-dark');
-    expect(glyphs).toContain('mdi:weather-night');
-    expect(glyphs).toContain('mdi:white-balance-sunny');
+    expect(glyphs).not.toContain('mdi:weather-night');
     expect(glyphs).toContain('mdi:close');
     expect(glyphs).toContain('mdi:alert-circle-outline');
   });

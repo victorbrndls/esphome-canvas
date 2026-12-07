@@ -37,7 +37,6 @@ function SidebarHarness() {
       haCatalog={haCatalog}
       onStartDrag={vi.fn()}
       onEndDrag={vi.fn()}
-      onQuickAddControl={vi.fn()}
       onQuickAddEntity={vi.fn()}
     />
   );
@@ -114,7 +113,9 @@ describe('CatalogSidebar live HA connection controls', () => {
       root.render(<SidebarHarness />);
     });
 
-    // Starts in Mock HA Catalog mode
+    // Starts in Mock HA Catalog mode without Panel Controls / Theme Toggle
+    expect(container.textContent).not.toContain('Panel Controls');
+    expect(container.textContent).not.toContain('Theme Toggle');
     expect(container.textContent).toContain('Mock HA Catalog');
     expect(container.textContent).toContain('Ceiling Light');
 
@@ -181,7 +182,6 @@ describe('CatalogSidebar live HA connection controls', () => {
           haCatalog={haCatalog}
           onStartDrag={onStartDrag}
           onEndDrag={vi.fn()}
-          onQuickAddControl={vi.fn()}
           onQuickAddEntity={vi.fn()}
         />
       );

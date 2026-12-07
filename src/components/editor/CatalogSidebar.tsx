@@ -27,8 +27,6 @@ import {
   HA_ENTITY_DOMAINS,
   HaCatalogEntity,
   HaEntityDomain,
-  PANEL_CONTROLS,
-  PanelControlDefinition,
 } from '../../data/mockEntities';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
 import {
@@ -66,7 +64,6 @@ interface CatalogSidebarProps {
   haCatalog: HaCatalogState;
   onStartDrag: (item: CanvasDragItem) => void;
   onEndDrag: () => void;
-  onQuickAddControl: (control: PanelControlDefinition) => void;
   onQuickAddEntity: (entity: HaCatalogEntity) => void;
 }
 
@@ -91,7 +88,6 @@ export function CatalogSidebar({
   haCatalog,
   onStartDrag,
   onEndDrag,
-  onQuickAddControl,
   onQuickAddEntity,
 }: CatalogSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -242,59 +238,6 @@ export function CatalogSidebar({
       style={{ width: sidebarWidth }}
       className="relative flex shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/90"
     >
-      {/* Panel Controls Section */}
-      <div className="border-b border-zinc-800/80 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Panel Controls
-          </h2>
-          <span className="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-            Built-in
-          </span>
-        </div>
-
-        <div className="mt-2.5 space-y-2">
-          {PANEL_CONTROLS.map((control) => {
-            const dragItem: CanvasDragItem = {
-              kind: 'catalog-control',
-              controlType: control.type,
-            };
-            return (
-              <div
-                key={control.type}
-                draggable
-                onDragStart={(event) => handleDragStart(event, dragItem)}
-                onDragEnd={onEndDrag}
-                className="group flex cursor-grab select-none items-center justify-between gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 transition hover:border-amber-500/40 hover:bg-zinc-900 active:cursor-grabbing"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
-                    <MdiIcon path={resolveMdiPath(control.icon)} size={17} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-zinc-100">
-                      Theme Toggle
-                    </div>
-                    <div className="truncate text-[11px] text-zinc-400">
-                      {control.description}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onQuickAddControl(control)}
-                  title="Add Theme Toggle to canvas"
-                  aria-label="Add Theme Toggle to canvas"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-700/80 bg-zinc-800/80 text-zinc-300 transition hover:border-amber-500/50 hover:bg-amber-500 hover:text-zinc-950"
-                >
-                  <MdiIcon path={mdiPlus} size={15} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Entities Section */}
       <div className="flex min-h-0 flex-1 flex-col p-4">
         <div className="flex items-center justify-between gap-2">

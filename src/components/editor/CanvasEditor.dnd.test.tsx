@@ -73,7 +73,7 @@ function EditorHarness() {
       cols: 4,
       rows: 4,
       showHeader: true,
-      initialTheme: 'dark',
+      theme: 'dark',
     })
   );
 

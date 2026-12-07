@@ -61,7 +61,7 @@ function formatUpdatedAt(isoDate: string): string {
 function ProjectThumbnail({ project }: { project: CanvasProject }) {
   const page = project.pages[0];
   const tiles = page?.tiles ?? [];
-  const isLight = project.initialTheme === 'light';
+  const isLight = project.theme === 'light';
 
   return (
     <div
@@ -141,7 +141,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
       cols: values.cols,
       rows: values.rows,
       showHeader: values.showHeader,
-      initialTheme: values.initialTheme,
+      theme: values.theme,
     });
     const saved = saveProject(created);
     refreshProjects();
@@ -418,13 +418,13 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
                           <span className="inline-flex items-center gap-1 rounded-md bg-zinc-800/90 px-2 py-0.5 text-zinc-300">
                             <MdiIcon
                               path={
-                                project.initialTheme === 'dark'
+                                project.theme === 'dark'
                                   ? mdiWeatherNight
                                   : mdiWhiteBalanceSunny
                               }
                               size={13}
                             />
-                            {project.initialTheme === 'dark' ? 'Dark' : 'Light'}
+                            {project.theme === 'dark' ? 'Dark' : 'Light'}
                           </span>
                         </div>
 

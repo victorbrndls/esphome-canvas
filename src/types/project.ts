@@ -14,8 +14,7 @@ export type TileType =
   | 'dimmer'
   | 'cover'
   | 'sensor'
-  | 'action'
-  | 'theme_toggle';
+  | 'action';
 
 export interface TileInstance {
   id: string;
@@ -47,7 +46,7 @@ export interface CanvasProject {
     rows: number;
   };
   showHeader: boolean;
-  initialTheme: ThemeMode;
+  theme: ThemeMode;
   sleepTimeoutSeconds: number;
   pages: PanelPage[];
   createdAt: string;
@@ -61,7 +60,7 @@ export interface CreateNewProjectParams {
   cols?: number;
   rows?: number;
   showHeader?: boolean;
-  initialTheme?: ThemeMode;
+  theme?: ThemeMode;
   sleepTimeoutSeconds?: number;
 }
 
@@ -75,7 +74,6 @@ const VALID_TILE_TYPES = new Set<TileType>([
   'cover',
   'sensor',
   'action',
-  'theme_toggle',
 ]);
 
 export function generateId(prefix = 'proj'): string {
@@ -130,7 +128,7 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
       rows: clampGridCount(params.rows ?? 4, 4),
     },
     showHeader: params.showHeader ?? true,
-    initialTheme: params.initialTheme === 'light' ? 'light' : 'dark',
+    theme: params.theme === 'light' ? 'light' : 'dark',
     sleepTimeoutSeconds: clampSleepTimeout(params.sleepTimeoutSeconds ?? 120, 120),
     pages: [
       {
@@ -250,8 +248,9 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     return { ok: false, error: 'Project must include a boolean "showHeader" field.' };
   }
 
-  if (raw.initialTheme !== 'light' && raw.initialTheme !== 'dark') {
-    return { ok: false, error: 'Project "initialTheme" must be "light" or "dark".' };
+  const resolvedTheme = raw.theme ?? raw.initialTheme;
+  if (resolvedTheme !== 'light' && resolvedTheme !== 'dark') {
+    return { ok: false, error: 'Project "theme" must be "light" or "dark".' };
   }
 
   if (typeof raw.deviceName !== 'string' || !raw.deviceName.trim()) {
@@ -283,7 +282,11 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
 
     const cleanTiles: TileInstance[] = [];
     for (let t = 0; t < rawPage.tiles.length; t += 1) {
-      const sanitized = sanitizeTile(rawPage.tiles[t], t);
+      const rawTile = rawPage.tiles[t];
+      if (isPlainRecord(rawTile) && rawTile.type === 'theme_toggle') {
+        continue;
+      }
+      const sanitized = sanitizeTile(rawTile, t);
       if (!sanitized) {
         return {
           ok: false,
@@ -324,7 +327,7 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     boardId: raw.boardId.trim(),
     grid: { cols, rows },
     showHeader: raw.showHeader,
-    initialTheme: raw.initialTheme,
+    theme: resolvedTheme,
     sleepTimeoutSeconds: raw.sleepTimeoutSeconds,
     pages: cleanPages,
     createdAt,

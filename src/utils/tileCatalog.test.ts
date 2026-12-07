@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MOCK_HA_ENTITIES, PANEL_CONTROLS } from '../data/mockEntities';
+import { MOCK_HA_ENTITIES } from '../data/mockEntities';
 import {
   materializeTileAtCell,
   resolveEntityTileBlueprint,
-  resolvePanelControlBlueprint,
 } from './tileCatalog';
 
 describe('tileCatalog capability mapping', () => {
-  it('maps all 7 HA domains and panel controls to compatible tile blueprints', () => {
+  it('maps all 7 HA domains to compatible tile blueprints', () => {
     const byId = new Map(MOCK_HA_ENTITIES.map((entity) => [entity.entityId, entity]));
 
     const onOffLight = resolveEntityTileBlueprint(byId.get('light.living_room_ceiling')!);
@@ -42,10 +41,6 @@ describe('tileCatalog capability mapping', () => {
 
     const script = resolveEntityTileBlueprint(byId.get('script.goodnight_routine')!);
     expect(script.type).toBe('action');
-
-    const themeControl = resolvePanelControlBlueprint(PANEL_CONTROLS[0]);
-    expect(themeControl.type).toBe('theme_toggle');
-    expect(themeControl.entityId).toBeUndefined();
   });
 
   it('falls back from 2x1 to 1x1 when a dimmer is dropped into a single-column slot', () => {

@@ -7,22 +7,16 @@ import {
   mdiPackageVariantClosed,
 } from '@mdi/js';
 import { getBoardPreset } from '../../data/boards';
-import {
-  HaCatalogEntity,
-  PANEL_CONTROLS,
-  PanelControlDefinition,
-  findMockEntity,
-} from '../../data/mockEntities';
+import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
 import { downloadProjectAsJson } from '../../storage/projectStorage';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
 import { CanvasMode } from '../../hooks/usePanelSimulation';
-import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
+import { CanvasProject, TileInstance } from '../../types/project';
 import { canPlaceTile } from '../../utils/gridLayout';
 import {
   materializeTileAtCell,
   materializeTileAutoSlot,
   resolveEntityTileBlueprint,
-  resolvePanelControlBlueprint,
 } from '../../utils/tileCatalog';
 import { MdiIcon } from '../MdiIcon';
 import { CanvasStage } from './CanvasStage';
@@ -39,7 +33,6 @@ interface CanvasEditorProps {
 
 export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: CanvasEditorProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
-  const [previewTheme, setPreviewTheme] = useState<ThemeMode>(project.initialTheme);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('edit');
   const [activeDrag, setActiveDrag] = useState<CanvasDragItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -107,17 +100,6 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
-  const handleQuickAddControl = (control: PanelControlDefinition) => {
-    const blueprint = resolvePanelControlBlueprint(control);
-    const created = materializeTileAutoSlot(blueprint, tiles, project.grid);
-    if (!created) {
-      showTransientNotice('No free grid cells available. Delete a tile or expand the grid.');
-      return;
-    }
-    updatePageTiles((prev) => [...prev, created]);
-    setSelectedTileId(created.id);
-  };
-
   const handleQuickAddEntity = (entity: HaCatalogEntity) => {
     const blueprint = resolveEntityTileBlueprint(entity);
     const created = materializeTileAutoSlot(blueprint, tiles, project.grid);
@@ -135,12 +117,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   ) => {
     let blueprint = null;
 
-    if (item.kind === 'catalog-control') {
-      const control = PANEL_CONTROLS.find((entry) => entry.type === item.controlType);
-      if (control) {
-        blueprint = resolvePanelControlBlueprint(control);
-      }
-    } else if (item.kind === 'catalog-entity') {
+    if (item.kind === 'catalog-entity') {
       const entity = haCatalog.entitiesById.get(item.entityId) ?? findMockEntity(item.entityId);
       if (entity) {
         blueprint = resolveEntityTileBlueprint(entity);
@@ -195,11 +172,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   };
 
   const handleUpdateProject = (updater: (prev: CanvasProject) => CanvasProject) => {
-    const next = updater(project);
-    if (next.initialTheme !== project.initialTheme) {
-      setPreviewTheme(next.initialTheme);
-    }
-    onProjectChange(next);
+    onProjectChange(updater(project));
   };
 
   return (
@@ -272,7 +245,6 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           haCatalog={haCatalog}
           onStartDrag={setActiveDrag}
           onEndDrag={() => setActiveDrag(null)}
-          onQuickAddControl={handleQuickAddControl}
           onQuickAddEntity={handleQuickAddEntity}
         />
 
@@ -281,11 +253,11 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           tiles={tiles}
           entitiesById={haCatalog.entitiesById}
           selectedTileId={selectedTileId}
-          previewTheme={previewTheme}
+          theme={project.theme}
           mode={canvasMode}
           activeDrag={activeDrag}
           onModeChange={handleModeChange}
-          onPreviewThemeChange={setPreviewTheme}
+          onThemeChange={(theme) => handleUpdateProject((prev) => ({ ...prev, theme }))}
           onSelectTile={setSelectedTileId}
           onStartDragTile={setActiveDrag}
           onEndDrag={() => setActiveDrag(null)}

@@ -2,10 +2,6 @@ export const DRAG_MIME_TYPE = 'application/x-esphome-canvas-drag';
 
 export type CanvasDragItem =
   | {
-      kind: 'catalog-control';
-      controlType: 'theme_toggle';
-    }
-  | {
       kind: 'catalog-entity';
       entityId: string;
     }
@@ -23,8 +19,6 @@ export function isCanvasDragItem(value: unknown): value is CanvasDragItem {
 
   const candidate = value as Record<string, unknown>;
   switch (candidate.kind) {
-    case 'catalog-control':
-      return candidate.controlType === 'theme_toggle';
     case 'catalog-entity':
       return typeof candidate.entityId === 'string' && candidate.entityId.length > 0;
     case 'canvas-tile':

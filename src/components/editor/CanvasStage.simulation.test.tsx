@@ -33,7 +33,7 @@ function buildTestStageData(): {
     cols: 4,
     rows: 4,
     showHeader: true,
-    initialTheme: 'dark',
+    theme: 'dark',
   });
 
   const tiles: TileInstance[] = [
@@ -94,16 +94,6 @@ function buildTestStageData(): {
       rowSpan: 1,
       options: { unit: '°C' },
     },
-    {
-      id: 'tile-theme',
-      type: 'theme_toggle',
-      label: 'Theme',
-      icon: 'mdi:theme-light-dark',
-      col: 3,
-      row: 1,
-      colSpan: 1,
-      rowSpan: 1,
-    },
   ];
 
   project.pages[0].tiles = tiles;
@@ -139,11 +129,11 @@ function StatefulStage({
       tiles={project.pages[0].tiles}
       entitiesById={entitiesById}
       selectedTileId={selectedTileId}
-      previewTheme={theme}
+      theme={theme}
       mode={mode}
       activeDrag={null}
       onModeChange={setMode}
-      onPreviewThemeChange={setTheme}
+      onThemeChange={setTheme}
       onSelectTile={setSelectedTileId}
       onStartDragTile={vi.fn()}
       onEndDrag={vi.fn()}
@@ -357,22 +347,22 @@ describe('CanvasStage Edit / Simulate interactive parity', () => {
     expect(coverEl.textContent).toContain('0%');
   });
 
-  it('switches Light/Dark theme at runtime via Theme Toggle tile and blocks unavailable tiles', async () => {
+  it('switches compile-time Light/Dark theme from the toolbar and blocks unavailable tiles', async () => {
     await act(async () => {
       root.render(<StageHarness initialTheme="dark" />);
     });
 
+    const toggleEl = getTileEl(container, 'tile-toggle');
+    expect(toggleEl.style.backgroundColor).toBe('rgb(37, 35, 28)');
+
+    await act(async () => {
+      findButton(container, 'Light').click();
+    });
+    expect(toggleEl.style.backgroundColor).toBe('rgb(255, 251, 235)');
+
     await act(async () => {
       findButton(container, 'Simulate').click();
     });
-
-    const themeTile = getTileEl(container, 'tile-theme');
-    expect(themeTile.textContent).toContain('Dark mode');
-
-    await act(async () => {
-      themeTile.click();
-    });
-    expect(themeTile.textContent).toContain('Light mode');
 
     // Trigger unavailable fault on all entity tiles
     const faultSelect = container.querySelector<HTMLSelectElement>('#sim-unavailable-select')!;
@@ -381,13 +371,11 @@ describe('CanvasStage Edit / Simulate interactive parity', () => {
       faultSelect.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
-    const toggleEl = getTileEl(container, 'tile-toggle');
     const sensorEl = getTileEl(container, 'tile-sensor');
     expect(toggleEl.getAttribute('data-unavailable')).toBe('true');
     expect(toggleEl.getAttribute('aria-disabled')).toBe('true');
     expect(toggleEl.textContent).toContain('N/A');
     expect(sensorEl.textContent).toContain('—');
-    expect(themeTile.getAttribute('data-unavailable')).toBe('false');
 
     // Clicking an unavailable tile does not change its state
     await act(async () => {

@@ -46,9 +46,9 @@ describe('projectStorage & schema validation', () => {
       expect(imported.project.deviceName).toBe('living-room-panel');
       expect(imported.project.sleepTimeoutSeconds).toBe(120);
       expect(imported.project.id).not.toBe(sample.id);
-      expect(imported.project.pages[0].tiles).toHaveLength(5);
-      expect(imported.project.pages[0].tiles[3].options?.supportsPosition).toBe(true);
-      expect(imported.project.pages[0].tiles[4].options?.unit).toBe('°C');
+      expect(imported.project.pages[0].tiles).toHaveLength(4);
+      expect(imported.project.pages[0].tiles[2].options?.supportsPosition).toBe(true);
+      expect(imported.project.pages[0].tiles[3].options?.unit).toBe('°C');
     }
 
     expect(listProjects()).toHaveLength(2);
@@ -105,7 +105,7 @@ describe('projectStorage & schema validation', () => {
         boardId: 'guition-esp32-4848s040c-i',
         grid: { cols: 4, rows: 4 },
         showHeader: true,
-        initialTheme: 'dark',
+        theme: 'dark',
         pages: [{ id: 'p1', name: 'Main', tiles: [] }],
       })
     );
@@ -146,5 +146,56 @@ describe('projectStorage & schema validation', () => {
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ notAnArray: true }));
     expect(listProjects()).toEqual([]);
+  });
+
+  it('migrates legacy initialTheme and strips retired theme_toggle tiles on import', () => {
+    const legacyJson = JSON.stringify({
+      schemaVersion: 1,
+      id: 'legacy-proj',
+      name: 'Legacy Kitchen',
+      deviceName: 'legacy-kitchen',
+      boardId: 'guition-esp32-4848s040c-i',
+      grid: { cols: 4, rows: 4 },
+      showHeader: true,
+      initialTheme: 'light',
+      sleepTimeoutSeconds: 60,
+      pages: [
+        {
+          id: 'page-main',
+          name: 'Main',
+          tiles: [
+            {
+              id: 'tile-light',
+              type: 'toggle',
+              entityId: 'light.kitchen',
+              label: 'Kitchen',
+              icon: 'mdi:lightbulb',
+              col: 0,
+              row: 0,
+              colSpan: 1,
+              rowSpan: 1,
+            },
+            {
+              id: 'tile-theme-toggle',
+              type: 'theme_toggle',
+              label: 'Theme',
+              icon: 'mdi:theme-light-dark',
+              col: 1,
+              row: 0,
+              colSpan: 1,
+              rowSpan: 1,
+            },
+          ],
+        },
+      ],
+    });
+
+    const imported = importProjectFromJsonText(legacyJson);
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.project.theme).toBe('light');
+      expect(imported.project.pages[0].tiles).toHaveLength(1);
+      expect(imported.project.pages[0].tiles[0].id).toBe('tile-light');
+    }
   });
 });

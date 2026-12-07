@@ -1,4 +1,4 @@
-import { HaCatalogEntity, PanelControlDefinition } from '../data/mockEntities';
+import { HaCatalogEntity } from '../data/mockEntities';
 import { TileInstance, TileOptions, TileType, generateId } from '../types/project';
 import { GridSize, canPlaceTile, findFirstAvailableSlot } from './gridLayout';
 
@@ -92,18 +92,6 @@ export function resolveEntityTileBlueprint(entity: HaCatalogEntity): ResolvedTil
         badgeLabel: 'Action',
       };
   }
-}
-
-export function resolvePanelControlBlueprint(
-  control: PanelControlDefinition
-): ResolvedTileBlueprint {
-  return {
-    type: control.type,
-    label: control.label,
-    icon: control.icon,
-    preferredSpan: { ...control.defaultSpan },
-    badgeLabel: 'Panel Control',
-  };
 }
 
 function buildTileInstance(

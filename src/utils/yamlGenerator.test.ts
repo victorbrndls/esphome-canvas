@@ -85,7 +85,7 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
       cols: 4,
       rows: 4,
       showHeader: true,
-      initialTheme: 'dark',
+      theme: 'dark',
       sleepTimeoutSeconds: 120,
     });
 
@@ -147,16 +147,6 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
         rowSpan: 1,
         options: { unit: '°C' },
       },
-      {
-        id: 'tile-theme',
-        type: 'theme_toggle',
-        label: 'Theme',
-        icon: 'mdi:theme-light-dark',
-        col: 3,
-        row: 1,
-        colSpan: 1,
-        rowSpan: 1,
-      },
     ];
 
     const yaml = generatePanelYaml(project);
@@ -211,18 +201,25 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('224x99px');
     expect(yaml).toContain('radius: 16');
 
-    // Dual Light / Dark LVGL styles using 0xRRGGBB tokens + runtime scripts
+    // Compile-time Dark LVGL styles, modal backdrop, sliders & header using 0xRRGGBB tokens
     expect(yaml).toContain('id: style_tile');
+    expect(yaml).toContain('bg_color: 0x101216');
     expect(yaml).toContain('bg_color: 0x1A1C21');
     expect(yaml).toContain('id: style_tile_active');
     expect(yaml).toContain('bg_color: 0x25231C');
-    expect(yaml).toContain('bg_color: 0xFFFFFF');
-    expect(yaml).toContain('bg_color: 0xFFFBEB');
-    expect(yaml).toContain('id: apply_dark_theme');
-    expect(yaml).toContain('id: apply_light_theme');
-    expect(yaml).toContain('id: toggle_panel_theme');
-    expect(yaml).toContain('lvgl.style.update:');
-    expect(yaml).toContain('script.execute: toggle_panel_theme');
+    expect(yaml).toContain('bg_color: 0x06070A');
+    expect(yaml).toContain('bg_opa: 68%');
+    expect(yaml).toContain('bg_color: 0xF59E0B');
+    expect(yaml).toContain('bg_color: 0x0EA5E9');
+    expect(yaml).toContain('bg_color: 0x10B981');
+    expect(yaml).not.toContain('0xFFFBEB');
+    expect(yaml).not.toContain('script:');
+    expect(yaml).not.toContain('apply_dark_theme');
+    expect(yaml).not.toContain('apply_light_theme');
+    expect(yaml).not.toContain('toggle_panel_theme');
+    expect(yaml).not.toContain('panel_dark_mode');
+    expect(yaml).not.toContain('on_boot:');
+    expect(yaml).not.toContain('lvgl.style.update:');
 
     // Inter font definitions (with GF_Latin_Kernel + extra non-ASCII glyphs) & subsetted MDI glyphs
     expect(yaml).toContain('file: "gfonts://Inter@600"');
@@ -236,8 +233,7 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('glyphsets: []');
     expect(yaml).toContain('"\\U000F0769" # mdi:ceiling-light');
     expect(yaml).toContain('"\\U000F0335" # mdi:lightbulb');
-    expect(yaml).toContain('"\\U000F0594" # mdi:weather-night');
-    expect(yaml).toContain('"\\U000F05A8" # mdi:white-balance-sunny');
+    expect(yaml).not.toContain('mdi:weather-night');
     expect(yaml).toContain('"\\U000F0156" # mdi:close');
     expect(yaml).toContain('"\\U000F05D6" # mdi:alert-circle-outline');
 
@@ -253,14 +249,14 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).not.toContain('Bearer ');
   });
 
-  it('omits idle sleep, top header, and HA time when disabled and supports light initialTheme & custom grids', () => {
+  it('omits idle sleep, top header, and HA time when disabled and supports compile-time light theme & custom grids', () => {
     const project = createNewProject({
       name: 'Hallway',
       deviceName: 'hallway-panel',
       cols: 3,
       rows: 5,
       showHeader: false,
-      initialTheme: 'light',
+      theme: 'light',
       sleepTimeoutSeconds: 0,
     });
 
@@ -272,7 +268,15 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).not.toContain('lvgl.is_paused:');
     expect(yaml).not.toContain('id: ha_time');
     expect(yaml).not.toContain('id: header_status_dot');
-    expect(yaml).toContain("initial_value: 'false'");
+    expect(yaml).toContain('bg_color: 0xF3F4F6');
+    expect(yaml).toContain('bg_color: 0xFFFFFF');
+    expect(yaml).toContain('bg_color: 0xFFFBEB');
+    expect(yaml).toContain('bg_color: 0x0F1115');
+    expect(yaml).toContain('bg_opa: 45%');
+    expect(yaml).toContain('bg_color: 0xD97706');
+    expect(yaml).not.toContain('panel_dark_mode');
+    expect(yaml).not.toContain('script:');
+    expect(yaml).not.toContain('lvgl.style.update:');
     expect(yaml).toContain('height: 480');
     expect(yaml).toContain('grid_columns: [147, 147, 146]');
     expect(yaml).toContain('grid_rows: [85, 85, 85, 85, 84]');

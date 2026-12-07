@@ -193,6 +193,8 @@ export interface ThemePalette {
   sky: AccentColorTokens;
   indigo: AccentColorTokens;
   modalBackdropCss: string;
+  modalBackdropHex: string;
+  modalBackdropOpaPct: number;
   modalBg: string;
   modalBorder: string;
 }
@@ -242,6 +244,8 @@ export const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
       text: '#A5B4FC',
     },
     modalBackdropCss: 'rgba(6, 7, 10, 0.68)',
+    modalBackdropHex: '#06070A',
+    modalBackdropOpaPct: 68,
     modalBg: '#181A20',
     modalBorder: '#2E323C',
   },
@@ -289,6 +293,8 @@ export const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
       text: '#4338CA',
     },
     modalBackdropCss: 'rgba(15, 17, 21, 0.45)',
+    modalBackdropHex: '#0F1115',
+    modalBackdropOpaPct: 45,
     modalBg: '#FFFFFF',
     modalBorder: '#D4D4D8',
   },
