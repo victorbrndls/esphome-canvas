@@ -2,6 +2,13 @@ export const SCHEMA_VERSION = 1 as const;
 
 export type ThemeMode = 'light' | 'dark';
 
+export type TileSizePreset = '1x1' | '2x1' | '2x2';
+
+export interface TileOptions {
+  supportsPosition?: boolean;
+  unit?: string;
+}
+
 export type TileType =
   | 'toggle'
   | 'dimmer'
@@ -20,6 +27,7 @@ export interface TileInstance {
   row: number;
   colSpan: 1 | 2;
   rowSpan: 1 | 2;
+  options?: TileOptions;
 }
 
 export interface PanelPage {
@@ -32,6 +40,7 @@ export interface CanvasProject {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   name: string;
+  deviceName: string;
   boardId: string;
   grid: {
     cols: number;
@@ -39,6 +48,7 @@ export interface CanvasProject {
   };
   showHeader: boolean;
   initialTheme: ThemeMode;
+  sleepTimeoutSeconds: number;
   pages: PanelPage[];
   createdAt: string;
   updatedAt: string;
@@ -46,11 +56,13 @@ export interface CanvasProject {
 
 export interface CreateNewProjectParams {
   name: string;
+  deviceName?: string;
   boardId?: string;
   cols?: number;
   rows?: number;
   showHeader?: boolean;
   initialTheme?: ThemeMode;
+  sleepTimeoutSeconds?: number;
 }
 
 export type ValidationResult<T> =
@@ -85,6 +97,24 @@ function clampGridCount(value: number, fallback: number): number {
   return value;
 }
 
+export function slugifyDeviceName(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 31)
+    .replace(/-+$/g, '');
+  return slug || 'esphome-panel';
+}
+
+function clampSleepTimeout(value: number, fallback: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > 3600) {
+    return fallback;
+  }
+  return value;
+}
+
 export function createNewProject(params: CreateNewProjectParams): CanvasProject {
   const now = new Date().toISOString();
   const trimmedName = params.name.trim() || 'Untitled Panel';
@@ -93,6 +123,7 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
     schemaVersion: SCHEMA_VERSION,
     id: generateId('proj'),
     name: trimmedName,
+    deviceName: slugifyDeviceName(params.deviceName?.trim() || trimmedName),
     boardId: params.boardId?.trim() || 'guition-esp32-4848s040c-i',
     grid: {
       cols: clampGridCount(params.cols ?? 4, 4),
@@ -100,6 +131,7 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
     },
     showHeader: params.showHeader ?? true,
     initialTheme: params.initialTheme === 'light' ? 'light' : 'dark',
+    sleepTimeoutSeconds: clampSleepTimeout(params.sleepTimeoutSeconds ?? 120, 120),
     pages: [
       {
         id: 'page-main',
@@ -110,6 +142,20 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
     createdAt: now,
     updatedAt: now,
   };
+}
+
+function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  const clean: TileOptions = {};
+  if (typeof raw.supportsPosition === 'boolean') {
+    clean.supportsPosition = raw.supportsPosition;
+  }
+  if (typeof raw.unit === 'string' && raw.unit.trim()) {
+    clean.unit = raw.unit.trim();
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined;
 }
 
 function sanitizeTile(raw: unknown, index: number): TileInstance | null {
@@ -126,8 +172,9 @@ function sanitizeTile(raw: unknown, index: number): TileInstance | null {
   const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim() : 'mdi:circle-outline';
   const col = typeof raw.col === 'number' && Number.isInteger(raw.col) && raw.col >= 0 ? raw.col : 0;
   const row = typeof raw.row === 'number' && Number.isInteger(raw.row) && raw.row >= 0 ? raw.row : 0;
-  const colSpan = raw.colSpan === 2 ? 2 : 1;
-  const rowSpan = raw.rowSpan === 2 ? 2 : 1;
+  const colSpan: 1 | 2 = raw.colSpan === 2 ? 2 : 1;
+  // Only 1x1, 2x1, and 2x2 are supported; normalize 1x2 to 1x1
+  const rowSpan: 1 | 2 = colSpan === 2 && raw.rowSpan === 2 ? 2 : 1;
 
   const tile: TileInstance = {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `tile-${index + 1}`,
@@ -142,6 +189,11 @@ function sanitizeTile(raw: unknown, index: number): TileInstance | null {
 
   if (typeof raw.entityId === 'string' && raw.entityId.trim()) {
     tile.entityId = raw.entityId.trim();
+  }
+
+  const cleanOptions = sanitizeTileOptions(raw.options);
+  if (cleanOptions) {
+    tile.options = cleanOptions;
   }
 
   return tile;
@@ -202,6 +254,22 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     return { ok: false, error: 'Project "initialTheme" must be "light" or "dark".' };
   }
 
+  if (typeof raw.deviceName !== 'string' || !raw.deviceName.trim()) {
+    return { ok: false, error: 'Project must include a non-empty "deviceName".' };
+  }
+
+  if (
+    typeof raw.sleepTimeoutSeconds !== 'number' ||
+    !Number.isInteger(raw.sleepTimeoutSeconds) ||
+    raw.sleepTimeoutSeconds < 0 ||
+    raw.sleepTimeoutSeconds > 3600
+  ) {
+    return {
+      ok: false,
+      error: 'Project "sleepTimeoutSeconds" must be an integer between 0 and 3600.',
+    };
+  }
+
   if (!Array.isArray(raw.pages) || raw.pages.length === 0) {
     return { ok: false, error: 'Project must include at least one page in "pages".' };
   }
@@ -252,10 +320,12 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     schemaVersion: SCHEMA_VERSION,
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('proj'),
     name: raw.name.trim(),
+    deviceName: slugifyDeviceName(raw.deviceName),
     boardId: raw.boardId.trim(),
     grid: { cols, rows },
     showHeader: raw.showHeader,
     initialTheme: raw.initialTheme,
+    sleepTimeoutSeconds: raw.sleepTimeoutSeconds,
     pages: cleanPages,
     createdAt,
     updatedAt,

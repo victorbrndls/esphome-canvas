@@ -1,0 +1,694 @@
+import { useMemo, useState } from 'react';
+import {
+  mdiCheck,
+  mdiCodeTags,
+  mdiCogOutline,
+  mdiContentCopy,
+  mdiTrashCanOutline,
+  mdiTuneVariant,
+  mdiWeatherNight,
+  mdiWhiteBalanceSunny,
+} from '@mdi/js';
+import { CURATED_MDI_ICONS, resolveMdiPath } from '../../data/mdiIcons';
+import { MOCK_HA_ENTITIES } from '../../data/mockEntities';
+import {
+  CanvasProject,
+  ThemeMode,
+  TileInstance,
+  TileSizePreset,
+  slugifyDeviceName,
+} from '../../types/project';
+import {
+  TILE_SIZE_OPTIONS,
+  getMinimumGridForTiles,
+  getTileSizePreset,
+  resolveResizePlacement,
+} from '../../utils/gridLayout';
+import { generatePanelYaml } from '../../utils/yamlGenerator';
+import { MdiIcon } from '../MdiIcon';
+
+type RightTab = 'inspector' | 'yaml';
+
+interface RightSidebarProps {
+  project: CanvasProject;
+  tiles: TileInstance[];
+  selectedTile: TileInstance | null;
+  onSelectTile: (tileId: string | null) => void;
+  onUpdateTile: (tileId: string, updater: (tile: TileInstance) => TileInstance) => void;
+  onDeleteTile: (tileId: string) => void;
+  onUpdateProject: (updater: (project: CanvasProject) => CanvasProject) => void;
+}
+
+const SLEEP_TIMEOUT_PRESETS = [
+  { label: 'Off (Never sleep)', value: 0 },
+  { label: '30 seconds', value: 30 },
+  { label: '1 minute', value: 60 },
+  { label: '2 minutes', value: 120 },
+  { label: '5 minutes', value: 300 },
+  { label: '10 minutes', value: 600 },
+];
+
+const TILE_TYPE_LABELS: Record<TileInstance['type'], string> = {
+  toggle: 'Toggle Tile',
+  dimmer: 'Dimmable Light',
+  cover: 'Blind / Cover',
+  sensor: 'Sensor',
+  action: 'Scene / Script',
+  theme_toggle: 'Theme Toggle',
+};
+
+export function RightSidebar({
+  project,
+  tiles,
+  selectedTile,
+  onSelectTile,
+  onUpdateTile,
+  onDeleteTile,
+  onUpdateProject,
+}: RightSidebarProps) {
+  const [activeTab, setActiveTab] = useState<RightTab>('inspector');
+  const [showIconPicker, setShowIconPicker] = useState(false);
+  const [copiedYaml, setCopiedYaml] = useState(false);
+  const [projectNameDraft, setProjectNameDraft] = useState<string | null>(null);
+  const [deviceDraft, setDeviceDraft] = useState<string | null>(null);
+
+  const liveYaml = useMemo(() => generatePanelYaml(project), [project]);
+  const { minCols, minRows } = useMemo(() => getMinimumGridForTiles(tiles), [tiles]);
+
+  const handleCopyYaml = async () => {
+    try {
+      await navigator.clipboard.writeText(liveYaml);
+      setCopiedYaml(true);
+      window.setTimeout(() => setCopiedYaml(false), 1800);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
+  };
+
+  const renderTileInspector = (tile: TileInstance) => {
+    const currentPreset = getTileSizePreset(tile);
+    const isLightTile =
+      tile.type === 'toggle' ||
+      tile.type === 'dimmer' ||
+      (tile.entityId?.startsWith('light.') ?? false);
+    const canSwitchLightMode =
+      tile.type === 'dimmer' ||
+      (tile.type === 'toggle' && (!tile.entityId || tile.entityId.startsWith('light.')));
+
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+          <div>
+            <span className="inline-flex items-center rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+              {TILE_TYPE_LABELS[tile.type]}
+            </span>
+            <p className="mt-1 font-mono text-[10px] text-zinc-500">
+              Slot ({tile.col}, {tile.row}) · {tile.colSpan}×{tile.rowSpan}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectTile(null)}
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+          >
+            Project Settings
+          </button>
+        </div>
+
+        {/* Label */}
+        <div>
+          <label htmlFor="tile-label-input" className="block text-xs font-medium text-zinc-300">
+            Label
+          </label>
+          <input
+            id="tile-label-input"
+            type="text"
+            value={tile.label}
+            onChange={(event) =>
+              onUpdateTile(tile.id, (prev) => ({ ...prev, label: event.target.value }))
+            }
+            onBlur={(event) => {
+              const trimmed = event.target.value.trim();
+              if (!trimmed) {
+                onUpdateTile(tile.id, (prev) => ({ ...prev, label: 'Tile' }));
+              }
+            }}
+            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+          />
+        </div>
+
+        {/* Entity ID */}
+        <div>
+          <label htmlFor="tile-entity-input" className="block text-xs font-medium text-zinc-300">
+            Entity ID
+          </label>
+          {tile.type === 'theme_toggle' ? (
+            <div className="mt-1.5 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-400">
+              Built-in local panel control (no Home Assistant entity needed)
+            </div>
+          ) : (
+            <>
+              <input
+                id="tile-entity-input"
+                type="text"
+                list="mock-ha-entities-datalist"
+                value={tile.entityId ?? ''}
+                placeholder="e.g. light.living_room_ceiling"
+                onChange={(event) => {
+                  const nextEntityId = event.target.value;
+                  onUpdateTile(tile.id, (prev) => ({
+                    ...prev,
+                    entityId: nextEntityId || undefined,
+                  }));
+                }}
+                className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+              />
+              <datalist id="mock-ha-entities-datalist">
+                {MOCK_HA_ENTITIES.map((entity) => (
+                  <option key={entity.entityId} value={entity.entityId}>
+                    {entity.friendlyName}
+                  </option>
+                ))}
+              </datalist>
+            </>
+          )}
+        </div>
+
+        {/* MDI Icon */}
+        <div>
+          <div className="flex items-center justify-between">
+            <label htmlFor="tile-icon-input" className="block text-xs font-medium text-zinc-300">
+              MDI Icon
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowIconPicker((prev) => !prev)}
+              className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
+            >
+              {showIconPicker ? 'Hide Picker' : 'Browse Icons'}
+            </button>
+          </div>
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-amber-400">
+              <MdiIcon path={resolveMdiPath(tile.icon)} size={19} />
+            </div>
+            <input
+              id="tile-icon-input"
+              type="text"
+              value={tile.icon}
+              onChange={(event) =>
+                onUpdateTile(tile.id, (prev) => ({ ...prev, icon: event.target.value }))
+              }
+              onBlur={(event) => {
+                if (!event.target.value.trim()) {
+                  onUpdateTile(tile.id, (prev) => ({ ...prev, icon: 'mdi:circle-outline' }));
+                }
+              }}
+              placeholder="mdi:lightbulb"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+            />
+          </div>
+
+          {showIconPicker && (
+            <div className="mt-2 grid max-h-40 grid-cols-6 gap-1.5 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900/90 p-2">
+              {CURATED_MDI_ICONS.map((entry) => {
+                const isActive = tile.icon.trim().toLowerCase() === entry.id;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    title={`${entry.label} (${entry.id})`}
+                    aria-label={entry.label}
+                    onClick={() => {
+                      onUpdateTile(tile.id, (prev) => ({ ...prev, icon: entry.id }));
+                      setShowIconPicker(false);
+                    }}
+                    className={`flex h-9 items-center justify-center rounded-lg border transition ${
+                      isActive
+                        ? 'border-amber-500/70 bg-amber-500/15 text-amber-300'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                    }`}
+                  >
+                    <MdiIcon path={entry.path} size={18} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Size Selector (1x1, 2x1, 2x2) with overlap protection */}
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-zinc-300">Tile Size</span>
+            <span className="text-[10px] text-zinc-500">On-canvas handles: TODO</span>
+          </div>
+          <div className="mt-1.5 grid grid-cols-3 gap-2">
+            {TILE_SIZE_OPTIONS.map((option) => {
+              const isCurrent = currentPreset === option.preset;
+              const placement = resolveResizePlacement(
+                tiles,
+                tile,
+                option.preset as TileSizePreset,
+                project.grid
+              );
+              const isDisabled = !isCurrent && placement === null;
+
+              return (
+                <button
+                  key={option.preset}
+                  type="button"
+                  disabled={isDisabled}
+                  title={
+                    isDisabled
+                      ? 'Not enough free grid cells without overlapping another tile'
+                      : `Resize to ${option.label}`
+                  }
+                  onClick={() => {
+                    if (!placement) {
+                      return;
+                    }
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      col: placement.col,
+                      row: placement.row,
+                      colSpan: placement.colSpan,
+                      rowSpan: placement.rowSpan,
+                    }));
+                  }}
+                  className={`flex flex-col items-center rounded-xl border px-2 py-2 text-center transition ${
+                    isCurrent
+                      ? 'border-amber-500/70 bg-amber-500/15 text-amber-200'
+                      : isDisabled
+                        ? 'cursor-not-allowed border-zinc-800/60 bg-zinc-950/50 text-zinc-600'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">{option.label}</span>
+                  <span className="mt-0.5 text-[10px] opacity-75">
+                    {isDisabled ? 'Blocked' : option.subtitle}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {tile.type === 'dimmer' && (
+            <p className="mt-1.5 text-[11px] text-zinc-400">
+              {currentPreset === '1x1'
+                ? '1×1 dimmers tap to toggle and long-press for the dimmer modal.'
+                : '2×1 / 2×2 dimmers automatically show an inline brightness slider.'}
+            </p>
+          )}
+        </div>
+
+        {/* Tile Options */}
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/50 p-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-zinc-300">Tile Options</span>
+            <span className="text-[10px] text-zinc-500">More LVGL options: TODO</span>
+          </div>
+
+          {isLightTile && canSwitchLightMode && (
+            <div>
+              <span className="block text-[11px] text-zinc-400">Light Control Mode</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+                <button
+                  type="button"
+                  onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'toggle' }))}
+                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    tile.type === 'toggle'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Toggle
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'dimmer' }))}
+                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    tile.type === 'dimmer'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Dimmable
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tile.type === 'cover' && (
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-zinc-300">
+              <span>Positioned blind (0–100% slider)</span>
+              <input
+                type="checkbox"
+                checked={Boolean(tile.options?.supportsPosition)}
+                onChange={(event) =>
+                  onUpdateTile(tile.id, (prev) => ({
+                    ...prev,
+                    options: {
+                      ...prev.options,
+                      supportsPosition: event.target.checked,
+                    },
+                  }))
+                }
+                className="h-4 w-4 accent-amber-500"
+              />
+            </label>
+          )}
+
+          {tile.type === 'sensor' && (
+            <div>
+              <label htmlFor="sensor-unit-input" className="block text-[11px] text-zinc-400">
+                Unit of measurement
+              </label>
+              <input
+                id="sensor-unit-input"
+                type="text"
+                value={tile.options?.unit ?? ''}
+                placeholder="e.g. °C, %, W"
+                onChange={(event) => {
+                  const unitValue = event.target.value;
+                  onUpdateTile(tile.id, (prev) => ({
+                    ...prev,
+                    options: {
+                      ...prev.options,
+                      unit: unitValue || undefined,
+                    },
+                  }));
+                }}
+                className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+              />
+            </div>
+          )}
+
+          {!canSwitchLightMode && tile.type !== 'cover' && tile.type !== 'sensor' && (
+            <p className="text-[11px] text-zinc-500">
+              No extra mode options for this tile type yet.
+            </p>
+          )}
+        </div>
+
+        {/* Delete Tile */}
+        <div className="border-t border-zinc-800/80 pt-3">
+          <button
+            type="button"
+            onClick={() => onDeleteTile(tile.id)}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:border-rose-500/50 hover:bg-rose-500/20"
+          >
+            <MdiIcon path={mdiTrashCanOutline} size={16} />
+            Delete Tile
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderProjectSettings = () => {
+    const isPresetTimeout = SLEEP_TIMEOUT_PRESETS.some(
+      (preset) => preset.value === project.sleepTimeoutSeconds
+    );
+
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">
+          <MdiIcon path={mdiCogOutline} size={18} className="text-amber-400" />
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-100">Project Settings</h3>
+            <p className="text-[11px] text-zinc-400">
+              Select a tile on the canvas to edit its properties.
+            </p>
+          </div>
+        </div>
+
+        {/* Project Name */}
+        <div>
+          <label htmlFor="settings-project-name" className="block text-xs font-medium text-zinc-300">
+            Project Name
+          </label>
+          <input
+            id="settings-project-name"
+            type="text"
+            value={projectNameDraft ?? project.name}
+            onChange={(event) => {
+              const nextName = event.target.value;
+              setProjectNameDraft(nextName);
+              if (nextName.trim()) {
+                onUpdateProject((prev) => ({ ...prev, name: nextName }));
+              }
+            }}
+            onBlur={(event) => {
+              const trimmed = event.target.value.trim();
+              setProjectNameDraft(null);
+              if (!trimmed) {
+                onUpdateProject((prev) => ({ ...prev, name: 'Untitled Panel' }));
+              } else if (trimmed !== project.name) {
+                onUpdateProject((prev) => ({ ...prev, name: trimmed }));
+              }
+            }}
+            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+          />
+        </div>
+
+        {/* Device Name */}
+        <div>
+          <label htmlFor="settings-device-name" className="block text-xs font-medium text-zinc-300">
+            Device Name (ESPHome)
+          </label>
+          <input
+            id="settings-device-name"
+            type="text"
+            value={deviceDraft ?? project.deviceName}
+            onChange={(event) => setDeviceDraft(event.target.value)}
+            onBlur={() => {
+              if (deviceDraft !== null) {
+                const slug = slugifyDeviceName(deviceDraft);
+                setDeviceDraft(null);
+                onUpdateProject((prev) => ({ ...prev, deviceName: slug }));
+              }
+            }}
+            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+          />
+          <p className="mt-1 font-mono text-[10px] text-zinc-500">
+            Host: {slugifyDeviceName(deviceDraft ?? project.deviceName)}.local
+          </p>
+        </div>
+
+        {/* Grid Size */}
+        <div>
+          <span className="block text-xs font-medium text-zinc-300">Grid Size</span>
+          <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="settings-grid-cols" className="block text-[11px] text-zinc-400">
+                Columns (min {minCols})
+              </label>
+              <input
+                id="settings-grid-cols"
+                type="number"
+                min={minCols}
+                max={12}
+                value={project.grid.cols}
+                onChange={(event) => {
+                  const parsed = Number.parseInt(event.target.value, 10);
+                  if (Number.isNaN(parsed)) return;
+                  const clamped = Math.min(12, Math.max(minCols, parsed));
+                  onUpdateProject((prev) => ({
+                    ...prev,
+                    grid: { ...prev.grid, cols: clamped },
+                  }));
+                }}
+                className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+              />
+            </div>
+            <div>
+              <label htmlFor="settings-grid-rows" className="block text-[11px] text-zinc-400">
+                Rows (min {minRows})
+              </label>
+              <input
+                id="settings-grid-rows"
+                type="number"
+                min={minRows}
+                max={12}
+                value={project.grid.rows}
+                onChange={(event) => {
+                  const parsed = Number.parseInt(event.target.value, 10);
+                  if (Number.isNaN(parsed)) return;
+                  const clamped = Math.min(12, Math.max(minRows, parsed));
+                  onUpdateProject((prev) => ({
+                    ...prev,
+                    grid: { ...prev.grid, rows: clamped },
+                  }));
+                }}
+                className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+              />
+            </div>
+          </div>
+          {(minCols > 1 || minRows > 1) && (
+            <p className="mt-1.5 text-[10px] text-zinc-500">
+              Minimum size is locked to {minCols}×{minRows} so placed tiles stay inside the grid.
+            </p>
+          )}
+        </div>
+
+        {/* Top Header */}
+        <div>
+          <span className="block text-xs font-medium text-zinc-300">Top Header</span>
+          <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-200">
+            <span>Show slim top header bar</span>
+            <input
+              type="checkbox"
+              checked={project.showHeader}
+              onChange={(event) =>
+                onUpdateProject((prev) => ({ ...prev, showHeader: event.target.checked }))
+              }
+              className="h-4 w-4 accent-amber-500"
+            />
+          </label>
+        </div>
+
+        {/* Initial Theme */}
+        <div>
+          <span className="block text-xs font-medium text-zinc-300">Initial Theme</span>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+            {(['dark', 'light'] as ThemeMode[]).map((mode) => {
+              const active = project.initialTheme === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onUpdateProject((prev) => ({ ...prev, initialTheme: mode }))}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+                    active ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <MdiIcon
+                    path={mode === 'dark' ? mdiWeatherNight : mdiWhiteBalanceSunny}
+                    size={14}
+                  />
+                  {mode === 'dark' ? 'Dark' : 'Light'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Idle Auto-Dim / Sleep Timeout */}
+        <div>
+          <label htmlFor="settings-sleep-preset" className="block text-xs font-medium text-zinc-300">
+            Idle Auto-Dim / Sleep Timeout
+          </label>
+          <select
+            id="settings-sleep-preset"
+            value={isPresetTimeout ? String(project.sleepTimeoutSeconds) : 'custom'}
+            onChange={(event) => {
+              if (event.target.value === 'custom') {
+                return;
+              }
+              const seconds = Number.parseInt(event.target.value, 10);
+              onUpdateProject((prev) => ({ ...prev, sleepTimeoutSeconds: seconds }));
+            }}
+            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+          >
+            {SLEEP_TIMEOUT_PRESETS.map((preset) => (
+              <option key={preset.value} value={preset.value}>
+                {preset.label}
+              </option>
+            ))}
+            {!isPresetTimeout && (
+              <option value="custom">Custom ({project.sleepTimeoutSeconds}s)</option>
+            )}
+          </select>
+
+          <div className="mt-2 flex items-center gap-2">
+            <label htmlFor="settings-sleep-seconds" className="text-[11px] text-zinc-400">
+              Seconds (0–3600):
+            </label>
+            <input
+              id="settings-sleep-seconds"
+              type="number"
+              min={0}
+              max={3600}
+              value={project.sleepTimeoutSeconds}
+              onChange={(event) => {
+                const parsed = Number.parseInt(event.target.value, 10);
+                if (Number.isNaN(parsed)) return;
+                const clamped = Math.min(3600, Math.max(0, parsed));
+                onUpdateProject((prev) => ({ ...prev, sleepTimeoutSeconds: clamped }));
+              }}
+              className="w-24 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+            />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <aside className="flex w-96 shrink-0 flex-col border-l border-zinc-800/90 bg-zinc-950/90">
+      {/* Tabs */}
+      <div className="border-b border-zinc-800/80 p-3">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('inspector')}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+              activeTab === 'inspector'
+                ? 'bg-zinc-800 text-zinc-100'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <MdiIcon path={mdiTuneVariant} size={15} />
+            Inspector
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('yaml')}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+              activeTab === 'yaml'
+                ? 'bg-zinc-800 text-zinc-100'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <MdiIcon path={mdiCodeTags} size={15} />
+            Live YAML
+          </button>
+        </div>
+      </div>
+
+      {/* Tab Body */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {activeTab === 'inspector' ? (
+          selectedTile ? (
+            renderTileInspector(selectedTile)
+          ) : (
+            renderProjectSettings()
+          )
+        ) : (
+          <div className="flex h-full flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-zinc-200">panel.yaml</h3>
+                <p className="text-[11px] text-zinc-400">
+                  Read-only live preview · Full LVGL export TODO
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyYaml}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+              >
+                <MdiIcon path={copiedYaml ? mdiCheck : mdiContentCopy} size={14} />
+                {copiedYaml ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+
+            <pre className="min-h-0 flex-1 overflow-auto rounded-xl border border-zinc-800 bg-[#090a0d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300 select-all">
+              <code>{liveYaml}</code>
+            </pre>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

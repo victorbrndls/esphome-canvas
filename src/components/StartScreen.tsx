@@ -118,10 +118,13 @@ function ProjectThumbnail({ project }: { project: CanvasProject }) {
   );
 }
 
-export function StartScreen() {
+interface StartScreenProps {
+  onOpenProject: (project: CanvasProject) => void;
+}
+
+export function StartScreen({ onOpenProject }: StartScreenProps) {
   const [projects, setProjects] = useState<CanvasProject[]>(() => listProjects());
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
-  const [openedProject, setOpenedProject] = useState<CanvasProject | null>(null);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -141,34 +144,17 @@ export function StartScreen() {
     const saved = saveProject(created);
     refreshProjects();
     setIsNewModalOpen(false);
-    setOpenedProject(saved);
-    setFeedback({
-      tone: 'success',
-      title: `Created "${saved.name}"`,
-      detail: 'Saved to browser storage. Ready to open in the Canvas Editor (coming next).',
-    });
+    onOpenProject(saved);
   };
 
   const handleLoadSample = () => {
     const sample = saveProject(createSampleRoomProject());
     refreshProjects();
-    setOpenedProject(sample);
-    setFeedback({
-      tone: 'success',
-      title: `Loaded sample project "${sample.name}"`,
-      detail: 'Added to your browser storage with 5 starter tiles.',
-    });
+    onOpenProject(sample);
   };
 
   const handleOpenProject = (project: CanvasProject) => {
-    setOpenedProject(project);
-    const board = getBoardPreset(project.boardId);
-    const tileCount = project.pages.reduce((sum, page) => sum + page.tiles.length, 0);
-    setFeedback({
-      tone: 'info',
-      title: `Opened "${project.name}"`,
-      detail: `${board.name} (${board.width}×${board.height}) · ${project.grid.cols}×${project.grid.rows} grid · ${tileCount} ${tileCount === 1 ? 'tile' : 'tiles'}. Canvas Editor workspace is mocked for now and will launch here next.`,
-    });
+    onOpenProject(project);
   };
 
   const handleDuplicate = (project: CanvasProject) => {
@@ -186,9 +172,6 @@ export function StartScreen() {
   const handleDelete = (project: CanvasProject) => {
     deleteProject(project.id);
     refreshProjects();
-    if (openedProject?.id === project.id) {
-      setOpenedProject(null);
-    }
     setFeedback({
       tone: 'info',
       title: `Deleted "${project.name}"`,
@@ -229,12 +212,7 @@ export function StartScreen() {
       }
 
       refreshProjects();
-      setOpenedProject(result.project);
-      setFeedback({
-        tone: 'success',
-        title: `Imported "${result.project.name}"`,
-        detail: 'Validated schema and saved to browser storage.',
-      });
+      onOpenProject(result.project);
     } catch {
       setFeedback({
         tone: 'error',
@@ -411,16 +389,11 @@ export function StartScreen() {
                   (sum, page) => sum + page.tiles.length,
                   0
                 );
-                const isActive = openedProject?.id === project.id;
 
                 return (
                   <article
                     key={project.id}
-                    className={`group flex flex-col justify-between rounded-2xl border p-4 transition ${
-                      isActive
-                        ? 'border-amber-500/60 bg-zinc-900/95 ring-1 ring-amber-500/20'
-                        : 'border-zinc-800/90 bg-zinc-900/65 hover:border-zinc-700 hover:bg-zinc-900'
-                    }`}
+                    className="group flex flex-col justify-between rounded-2xl border border-zinc-800/90 bg-zinc-900/65 p-4 transition hover:border-zinc-700 hover:bg-zinc-900"
                   >
                     <div className="flex items-start gap-4">
                       <ProjectThumbnail project={project} />
@@ -430,11 +403,6 @@ export function StartScreen() {
                           <h3 className="truncate text-base font-semibold text-zinc-100">
                             {project.name}
                           </h3>
-                          {isActive && (
-                            <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                              Selected
-                            </span>
-                          )}
                         </div>
 
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">

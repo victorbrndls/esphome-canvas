@@ -8,6 +8,7 @@ export function createSampleRoomProject(): CanvasProject {
     schemaVersion: SCHEMA_VERSION,
     id: generateId('proj'),
     name: 'Living Room',
+    deviceName: 'living-room-panel',
     boardId: DEFAULT_BOARD_ID,
     grid: {
       cols: 4,
@@ -15,6 +16,7 @@ export function createSampleRoomProject(): CanvasProject {
     },
     showHeader: true,
     initialTheme: 'dark',
+    sleepTimeoutSeconds: 120,
     pages: [
       {
         id: 'page-main',
@@ -62,6 +64,9 @@ export function createSampleRoomProject(): CanvasProject {
             row: 1,
             colSpan: 2,
             rowSpan: 1,
+            options: {
+              supportsPosition: true,
+            },
           },
           {
             id: 'tile-room-temp',
@@ -73,6 +78,9 @@ export function createSampleRoomProject(): CanvasProject {
             row: 1,
             colSpan: 1,
             rowSpan: 1,
+            options: {
+              unit: '°C',
+            },
           },
         ],
       },

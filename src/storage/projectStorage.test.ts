@@ -43,11 +43,43 @@ describe('projectStorage & schema validation', () => {
     expect(imported.ok).toBe(true);
     if (imported.ok) {
       expect(imported.project.name).toBe('Living Room');
+      expect(imported.project.deviceName).toBe('living-room-panel');
+      expect(imported.project.sleepTimeoutSeconds).toBe(120);
       expect(imported.project.id).not.toBe(sample.id);
       expect(imported.project.pages[0].tiles).toHaveLength(5);
+      expect(imported.project.pages[0].tiles[3].options?.supportsPosition).toBe(true);
+      expect(imported.project.pages[0].tiles[4].options?.unit).toBe('°C');
     }
 
     expect(listProjects()).toHaveLength(2);
+  });
+
+  it('validates deviceName and sleepTimeoutSeconds on import', () => {
+    const base = createNewProject({
+      name: 'Hallway',
+      deviceName: 'Hallway Panel!',
+      sleepTimeoutSeconds: 300,
+    });
+    expect(base.deviceName).toBe('hallway-panel');
+    expect(base.sleepTimeoutSeconds).toBe(300);
+
+    const badSleep = validateProjectData({
+      ...base,
+      sleepTimeoutSeconds: -5,
+    });
+    expect(badSleep.ok).toBe(false);
+    if (!badSleep.ok) {
+      expect(badSleep.error).toContain('sleepTimeoutSeconds');
+    }
+
+    const missingDevice = validateProjectData({
+      ...base,
+      deviceName: '   ',
+    });
+    expect(missingDevice.ok).toBe(false);
+    if (!missingDevice.ok) {
+      expect(missingDevice.error).toContain('deviceName');
+    }
   });
 
   it('rejects malformed JSON and invalid schemas with clear errors', () => {
