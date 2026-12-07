@@ -67,7 +67,14 @@ export function resolveEntityTileBlueprint(entity: HaCatalogEntity): ResolvedTil
         options: { supportsPosition },
       };
     }
-    case 'sensor':
+    case 'sensor': {
+      const sensorOptions: TileOptions = {};
+      if (entity.attributes.unitOfMeasurement) {
+        sensorOptions.unit = entity.attributes.unitOfMeasurement;
+      }
+      if (entity.attributes.deviceClass) {
+        sensorOptions.deviceClass = entity.attributes.deviceClass;
+      }
       return {
         type: 'sensor',
         label: entity.friendlyName,
@@ -75,9 +82,38 @@ export function resolveEntityTileBlueprint(entity: HaCatalogEntity): ResolvedTil
         entityId: entity.entityId,
         preferredSpan: { colSpan: 1, rowSpan: 1 },
         badgeLabel: 'Sensor',
-        options: entity.attributes.unitOfMeasurement
-          ? { unit: entity.attributes.unitOfMeasurement }
+        options: Object.keys(sensorOptions).length > 0 ? sensorOptions : undefined,
+      };
+    }
+    case 'binary_sensor':
+      return {
+        type: 'sensor',
+        label: entity.friendlyName,
+        icon: entity.icon || 'mdi:bell-outline',
+        entityId: entity.entityId,
+        preferredSpan: { colSpan: 1, rowSpan: 1 },
+        badgeLabel: 'Binary',
+        options: entity.attributes.deviceClass
+          ? { deviceClass: entity.attributes.deviceClass }
           : undefined,
+      };
+    case 'button':
+      return {
+        type: 'action',
+        label: entity.friendlyName,
+        icon: entity.icon || 'mdi:gesture-tap-button',
+        entityId: entity.entityId,
+        preferredSpan: { colSpan: 1, rowSpan: 1 },
+        badgeLabel: 'Button',
+      };
+    case 'automation':
+      return {
+        type: 'toggle',
+        label: entity.friendlyName,
+        icon: entity.icon || 'mdi:robot-outline',
+        entityId: entity.entityId,
+        preferredSpan: { colSpan: 1, rowSpan: 1 },
+        badgeLabel: 'Automation',
       };
     case 'scene':
     case 'script':

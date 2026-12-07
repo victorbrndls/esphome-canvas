@@ -54,7 +54,7 @@ const TILE_TYPE_LABELS: Record<TileInstance['type'], string> = {
   dimmer: 'Dimmable Light',
   cover: 'Blind / Cover',
   sensor: 'Sensor',
-  action: 'Scene / Script',
+  action: 'Action / Trigger',
 };
 
 export function RightSidebar({
@@ -95,6 +95,11 @@ export function RightSidebar({
     const canSwitchLightMode =
       tile.type === 'dimmer' ||
       (tile.type === 'toggle' && (!tile.entityId || tile.entityId.startsWith('light.')));
+    const canSwitchAutomationMode =
+      (tile.type === 'toggle' || tile.type === 'action') &&
+      (tile.entityId?.startsWith('automation.') ?? false);
+    const isBinarySensorTile =
+      tile.type === 'sensor' && (tile.entityId?.startsWith('binary_sensor.') ?? false);
 
     return (
       <div className="space-y-5">
@@ -151,10 +156,38 @@ export function RightSidebar({
             placeholder="e.g. light.living_room_ceiling"
             onChange={(event) => {
               const nextEntityId = event.target.value;
-              onUpdateTile(tile.id, (prev) => ({
-                ...prev,
-                entityId: nextEntityId || undefined,
-              }));
+              const matched = catalogEntities.find((entity) => entity.entityId === nextEntityId.trim());
+              onUpdateTile(tile.id, (prev) => {
+                const updated: TileInstance = {
+                  ...prev,
+                  entityId: nextEntityId || undefined,
+                };
+                if (!matched) {
+                  return updated;
+                }
+                if (prev.type === 'sensor') {
+                  const nextUnit =
+                    matched.domain === 'binary_sensor'
+                      ? undefined
+                      : matched.attributes.unitOfMeasurement;
+                  const nextDeviceClass = matched.attributes.deviceClass;
+                  const nextOptions = {
+                    ...prev.options,
+                    unit: nextUnit,
+                    deviceClass: nextDeviceClass,
+                  };
+                  if (nextOptions.unit === undefined) delete nextOptions.unit;
+                  if (nextOptions.deviceClass === undefined) delete nextOptions.deviceClass;
+                  updated.options =
+                    Object.keys(nextOptions).length > 0 ? nextOptions : undefined;
+                } else if (prev.type === 'cover') {
+                  updated.options = {
+                    ...prev.options,
+                    supportsPosition: Boolean(matched.attributes.supportsPosition),
+                  };
+                }
+                return updated;
+              });
             }}
             className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
           />
@@ -331,6 +364,36 @@ export function RightSidebar({
             </div>
           )}
 
+          {canSwitchAutomationMode && (
+            <div>
+              <span className="block text-[11px] text-zinc-400">Automation Mode</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+                <button
+                  type="button"
+                  onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'toggle' }))}
+                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    tile.type === 'toggle'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Toggle On/Off
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'action' }))}
+                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    tile.type === 'action'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Trigger Run
+                </button>
+              </div>
+            </div>
+          )}
+
           {tile.type === 'cover' && (
             <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-zinc-300">
               <span>Positioned blind (0–100% slider)</span>
@@ -351,32 +414,72 @@ export function RightSidebar({
             </label>
           )}
 
-          {tile.type === 'sensor' && (
-            <div>
-              <label htmlFor="sensor-unit-input" className="block text-[11px] text-zinc-400">
-                Unit of measurement
-              </label>
-              <input
-                id="sensor-unit-input"
-                type="text"
-                value={tile.options?.unit ?? ''}
-                placeholder="e.g. °C, %, W"
-                onChange={(event) => {
-                  const unitValue = event.target.value;
-                  onUpdateTile(tile.id, (prev) => ({
-                    ...prev,
-                    options: {
-                      ...prev.options,
-                      unit: unitValue || undefined,
-                    },
-                  }));
-                }}
-                className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
-              />
+          {tile.type === 'sensor' && !isBinarySensorTile && (
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="sensor-unit-input" className="block text-[11px] text-zinc-400">
+                  Unit of measurement
+                </label>
+                <input
+                  id="sensor-unit-input"
+                  type="text"
+                  value={tile.options?.unit ?? ''}
+                  placeholder="e.g. °C, %, W"
+                  onChange={(event) => {
+                    const unitValue = event.target.value;
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      options: {
+                        ...prev.options,
+                        unit: unitValue || undefined,
+                      },
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="sensor-decimals-select" className="block text-[11px] text-zinc-400">
+                  Decimal places
+                </label>
+                <select
+                  id="sensor-decimals-select"
+                  value={
+                    typeof tile.options?.decimals === 'number'
+                      ? String(tile.options.decimals)
+                      : ''
+                  }
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    const decimals = raw === '' ? undefined : Number.parseInt(raw, 10);
+                    onUpdateTile(tile.id, (prev) => {
+                      const nextOptions = { ...prev.options, decimals };
+                      if (decimals === undefined) {
+                        delete nextOptions.decimals;
+                      }
+                      return {
+                        ...prev,
+                        options: Object.keys(nextOptions).length > 0 ? nextOptions : undefined,
+                      };
+                    });
+                  }}
+                  className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                >
+                  <option value="">Auto (max 2)</option>
+                  <option value="0">0</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                </select>
+              </div>
             </div>
           )}
 
-          {!canSwitchLightMode && tile.type !== 'cover' && tile.type !== 'sensor' && (
+          {!canSwitchLightMode &&
+            !canSwitchAutomationMode &&
+            tile.type !== 'cover' &&
+            (tile.type !== 'sensor' || isBinarySensorTile) && (
             <p className="text-[11px] text-zinc-500">
               No extra mode options for this tile type yet.
             </p>

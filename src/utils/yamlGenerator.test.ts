@@ -416,4 +416,83 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     // Unbound tile does not emit an empty entity_id subscription
     expect(yaml).not.toContain('entity_id: ""');
   });
+
+  it('emits binary_sensor labels, button.press, automation.trigger, and sensor formatting lambdas', () => {
+    const project = createNewProject({
+      name: 'Z2M Panel',
+      deviceName: 'z2m-panel',
+      cols: 4,
+      rows: 4,
+    });
+
+    project.pages[0].tiles = [
+      {
+        id: 't-door',
+        type: 'sensor',
+        entityId: 'binary_sensor.front_door_contact',
+        label: 'Front Door',
+        icon: 'mdi:door-open',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { deviceClass: 'door' },
+      },
+      {
+        id: 't-button',
+        type: 'action',
+        entityId: 'button.zigbee2mqtt_bridge_restart',
+        label: 'Restart Z2M',
+        icon: 'mdi:restart',
+        col: 1,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 't-auto',
+        type: 'action',
+        entityId: 'automation.led_victor_s_office',
+        label: 'Office Auto',
+        icon: 'mdi:robot-outline',
+        col: 2,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 't-cost',
+        type: 'sensor',
+        entityId: 'sensor.0xa4c138994cf0f7dd_energy_cost',
+        label: 'Plug B Cost',
+        icon: 'mdi:cash',
+        col: 3,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { unit: 'BRL', deviceClass: 'monetary' },
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+
+    // Binary sensor labels & active icon pill
+    expect(yaml).toContain('text: "BINARY"');
+    expect(yaml).toContain('std::string("Open")');
+    expect(yaml).toContain('std::string("Closed")');
+    expect(yaml).toContain('checked: !lambda \'return x == "on";\'');
+
+    // Button press + stateless unknown NOT disabled
+    expect(yaml).toContain('action: button.press');
+    expect(yaml).toContain('disabled: !lambda \'return x == "unavailable";\'');
+
+    // Automation trigger
+    expect(yaml).toContain('action: automation.trigger');
+    expect(yaml).toContain('std::string("Automation")');
+
+    // Sensor float & timestamp formatting lambda
+    expect(yaml).toContain('strtod(x.c_str(), &end)');
+    expect(yaml).toContain('x.substr(11, 5)');
+  });
 });

@@ -6,7 +6,7 @@ import {
 } from './tileCatalog';
 
 describe('tileCatalog capability mapping', () => {
-  it('maps all 7 HA domains to compatible tile blueprints', () => {
+  it('maps all 10 HA domains to compatible tile blueprints', () => {
     const byId = new Map(MOCK_HA_ENTITIES.map((entity) => [entity.entityId, entity]));
 
     const onOffLight = resolveEntityTileBlueprint(byId.get('light.living_room_ceiling')!);
@@ -35,6 +35,19 @@ describe('tileCatalog capability mapping', () => {
     const sensor = resolveEntityTileBlueprint(byId.get('sensor.living_room_temperature')!);
     expect(sensor.type).toBe('sensor');
     expect(sensor.options?.unit).toBe('°C');
+
+    const binarySensor = resolveEntityTileBlueprint(byId.get('binary_sensor.front_door_contact')!);
+    expect(binarySensor.type).toBe('sensor');
+    expect(binarySensor.options?.deviceClass).toBe('door');
+    expect(binarySensor.badgeLabel).toBe('Binary');
+
+    const button = resolveEntityTileBlueprint(byId.get('button.restart_zigbee_bridge')!);
+    expect(button.type).toBe('action');
+    expect(button.badgeLabel).toBe('Button');
+
+    const automation = resolveEntityTileBlueprint(byId.get('automation.office_motion_lights')!);
+    expect(automation.type).toBe('toggle');
+    expect(automation.badgeLabel).toBe('Automation');
 
     const scene = resolveEntityTileBlueprint(byId.get('scene.movie_night')!);
     expect(scene.type).toBe('action');

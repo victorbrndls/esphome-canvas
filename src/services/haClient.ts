@@ -1,3 +1,4 @@
+import { hasMdiEntry, normalizeMdiIconId } from '../data/mdiIcons';
 import {
   HA_ENTITY_DOMAINS,
   HaCatalogEntity,
@@ -96,47 +97,172 @@ function humanizeObjectId(objectId: string): string {
     .join(' ');
 }
 
+function isDiagnosticEntity(
+  domain: HaEntityDomain,
+  objectId: string,
+  state: string,
+  attrs: Record<string, unknown>,
+  deviceClass?: string
+): boolean {
+  if (attrs.restored === true && state === 'unavailable') {
+    return true;
+  }
+  if (domain === 'button') {
+    return deviceClass === 'identify' || /_identify$/i.test(objectId);
+  }
+  if (domain === 'switch') {
+    return /(_child_lock|_backlight_mode|_do_not_disturb|_indicator|_permit_join)$/i.test(
+      objectId
+    );
+  }
+  if (domain === 'binary_sensor') {
+    return (
+      deviceClass === 'tamper' ||
+      deviceClass === 'battery' ||
+      /(_tamper|_battery_low)$/i.test(objectId)
+    );
+  }
+  if (domain === 'sensor') {
+    return /_linkquality$/i.test(objectId);
+  }
+  return false;
+}
+
 function inferDefaultIcon(
   domain: HaEntityDomain,
-  attrs: Record<string, unknown>,
+  deviceClass: string | undefined,
+  friendlyName: string,
+  objectId: string,
   isDimmerLight: boolean,
   unitOfMeasurement?: string
 ): string {
-  const deviceClass =
-    typeof attrs.device_class === 'string' ? attrs.device_class.trim().toLowerCase() : '';
+  const dc = deviceClass ?? '';
+  const hint = `${friendlyName} ${objectId}`.toLowerCase();
 
   switch (domain) {
     case 'light':
+      if (hint.includes('led strip') || hint.includes('strip')) {
+        return 'mdi:led-strip-variant';
+      }
+      if (hint.includes('ceiling')) {
+        return 'mdi:ceiling-light';
+      }
+      if (hint.includes('floor')) {
+        return 'mdi:floor-lamp';
+      }
+      if (hint.includes('lamp')) {
+        return 'mdi:lamp';
+      }
       return isDimmerLight ? 'mdi:brightness-6' : 'mdi:lightbulb';
     case 'switch':
-      return deviceClass === 'outlet' ? 'mdi:power-plug-outline' : 'mdi:toggle-switch-outline';
+      if (dc === 'outlet' || /\b(plug|socket|outlet|tomada)\b/.test(hint)) {
+        return 'mdi:power-plug-outline';
+      }
+      if (/child_lock/.test(hint)) {
+        return 'mdi:account-lock';
+      }
+      return 'mdi:toggle-switch-outline';
     case 'input_boolean':
       return 'mdi:toggle-switch-outline';
     case 'cover':
-      if (deviceClass === 'curtain') return 'mdi:curtains';
-      if (deviceClass === 'shutter') return 'mdi:window-shutter';
-      if (deviceClass === 'garage') return 'mdi:garage-variant';
-      if (deviceClass === 'door' || deviceClass === 'gate') return 'mdi:door-open';
-      return 'mdi:blinds';
-    case 'sensor': {
-      const normalizedUnit = unitOfMeasurement?.trim().toLowerCase() ?? '';
-      if (deviceClass === 'temperature' || normalizedUnit === '°c' || normalizedUnit === '°f') {
-        return 'mdi:thermometer';
+      if (dc === 'curtain' || hint.includes('curtain') || hint.includes('cortina')) {
+        return 'mdi:curtains';
       }
-      if (deviceClass === 'humidity' || normalizedUnit === '%') {
-        return 'mdi:water-percent';
+      if (dc === 'shutter' || hint.includes('shutter') || hint.includes('persiana')) {
+        return 'mdi:window-shutter';
+      }
+      if (dc === 'garage' || hint.includes('garage') || hint.includes('garagem')) {
+        return 'mdi:garage-variant';
       }
       if (
-        deviceClass === 'power' ||
-        deviceClass === 'energy' ||
+        dc === 'door' ||
+        dc === 'gate' ||
+        /\b(door|gate|portao|portão)\b/.test(hint)
+      ) {
+        return 'mdi:door-open';
+      }
+      return 'mdi:blinds';
+    case 'sensor': {
+      if (dc === 'battery') return 'mdi:battery';
+      if (dc === 'temperature') return 'mdi:thermometer';
+      if (dc === 'humidity') return 'mdi:water-percent';
+      if (dc === 'power' || dc === 'energy') return 'mdi:flash-outline';
+      if (dc === 'voltage') return 'mdi:sine-wave';
+      if (dc === 'current') return 'mdi:current-ac';
+      if (dc === 'illuminance') return 'mdi:brightness-5';
+      if (dc === 'monetary') return 'mdi:cash';
+      if (dc === 'data_size') return 'mdi:database-outline';
+      if (dc === 'timestamp' || dc === 'duration') return 'mdi:clock-outline';
+
+      const normalizedUnit = unitOfMeasurement?.trim().toLowerCase() ?? '';
+      if (normalizedUnit === '°c' || normalizedUnit === '°f' || normalizedUnit === 'k') {
+        return 'mdi:thermometer';
+      }
+      if (
         normalizedUnit === 'w' ||
         normalizedUnit === 'kw' ||
+        normalizedUnit === 'wh' ||
         normalizedUnit === 'kwh'
       ) {
         return 'mdi:flash-outline';
       }
+      if (normalizedUnit === 'v' || normalizedUnit === 'mv') {
+        return 'mdi:sine-wave';
+      }
+      if (normalizedUnit === 'a' || normalizedUnit === 'ma') {
+        return 'mdi:current-ac';
+      }
+      if (normalizedUnit === 'lx') {
+        return 'mdi:brightness-5';
+      }
+      if (
+        normalizedUnit === 'brl' ||
+        normalizedUnit === 'usd' ||
+        normalizedUnit === 'eur' ||
+        normalizedUnit === 'r$'
+      ) {
+        return 'mdi:cash';
+      }
+      if (
+        normalizedUnit === 'b' ||
+        normalizedUnit === 'kb' ||
+        normalizedUnit === 'mb' ||
+        normalizedUnit === 'gb' ||
+        normalizedUnit === 'kib' ||
+        normalizedUnit === 'mib' ||
+        normalizedUnit === 'gib'
+      ) {
+        return 'mdi:database-outline';
+      }
+      if (normalizedUnit === '%') {
+        if (/\bbattery\b/.test(hint)) return 'mdi:battery';
+        if (/\bcpu\b/.test(hint)) return 'mdi:cpu-64-bit';
+        if (/\bmemory\b|\bram\b/.test(hint)) return 'mdi:memory';
+        if (/\bdisk\b/.test(hint)) return 'mdi:server-network';
+        return 'mdi:water-percent';
+      }
       return 'mdi:circle-outline';
     }
+    case 'binary_sensor':
+      if (dc === 'door' || dc === 'window' || dc === 'opening') return 'mdi:door-open';
+      if (dc === 'garage_door') return 'mdi:garage-variant';
+      if (dc === 'motion' || dc === 'occupancy' || dc === 'presence') {
+        return 'mdi:motion-sensor';
+      }
+      if (dc === 'vibration') return 'mdi:vibrate';
+      if (dc === 'connectivity') return 'mdi:lan-connect';
+      if (dc === 'battery') return 'mdi:battery-alert-variant-outline';
+      if (dc === 'tamper' || dc === 'safety' || dc === 'problem') {
+        return 'mdi:shield-alert-outline';
+      }
+      if (dc === 'lock') return 'mdi:account-lock';
+      if (dc === 'power' || dc === 'plug') return 'mdi:flash-outline';
+      return 'mdi:bell-outline';
+    case 'button':
+      if (dc === 'restart' || /\brestart\b/.test(hint)) return 'mdi:restart';
+      return 'mdi:gesture-tap-button';
+    case 'automation':
+      return 'mdi:robot-outline';
     case 'scene':
       return 'mdi:palette-outline';
     case 'script':
@@ -175,7 +301,18 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
       ? attrs.friendly_name.trim()
       : humanizeObjectId(objectId);
 
+  const deviceClass =
+    typeof attrs.device_class === 'string' && attrs.device_class.trim()
+      ? attrs.device_class.trim().toLowerCase()
+      : undefined;
+
   const normalizedAttrs: HaCatalogEntity['attributes'] = {};
+  if (deviceClass) {
+    normalizedAttrs.deviceClass = deviceClass;
+  }
+  if (isDiagnosticEntity(domain, objectId, state, attrs, deviceClass)) {
+    normalizedAttrs.isDiagnostic = true;
+  }
 
   if (domain === 'light') {
     if (Array.isArray(attrs.supported_color_modes)) {
@@ -218,8 +355,14 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
     }
   }
 
-  const explicitIcon =
+  const rawExplicitIcon =
     typeof attrs.icon === 'string' && attrs.icon.trim() ? attrs.icon.trim() : undefined;
+  const explicitIcon =
+    rawExplicitIcon &&
+    rawExplicitIcon.toLowerCase() !== 'mdi:dots-square' &&
+    hasMdiEntry(rawExplicitIcon)
+      ? normalizeMdiIconId(rawExplicitIcon)
+      : undefined;
 
   const tempEntityForDimmerCheck: HaCatalogEntity = {
     entityId,
@@ -234,7 +377,9 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
     explicitIcon ??
     inferDefaultIcon(
       domain,
-      attrs,
+      deviceClass,
+      friendlyName,
+      objectId,
       domain === 'light' && isDimmableLight(tempEntityForDimmerCheck),
       normalizedAttrs.unitOfMeasurement
     );

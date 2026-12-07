@@ -4,6 +4,9 @@ export const HA_ENTITY_DOMAINS = [
   'input_boolean',
   'cover',
   'sensor',
+  'binary_sensor',
+  'button',
+  'automation',
   'scene',
   'script',
 ] as const;
@@ -22,6 +25,8 @@ export interface HaCatalogEntity {
     supportsPosition?: boolean;
     currentPosition?: number;
     unitOfMeasurement?: string;
+    deviceClass?: string;
+    isDiagnostic?: boolean;
   };
 }
 
@@ -31,6 +36,9 @@ export const DOMAIN_DISPLAY_LABELS: Record<HaEntityDomain, string> = {
   input_boolean: 'Boolean',
   cover: 'Cover',
   sensor: 'Sensor',
+  binary_sensor: 'Binary',
+  button: 'Button',
+  automation: 'Automation',
   scene: 'Scene',
   script: 'Script',
 };
@@ -192,6 +200,34 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Close All Blinds',
     icon: 'mdi:blinds-open',
     state: 'off',
+    attributes: {},
+  },
+  {
+    entityId: 'binary_sensor.front_door_contact',
+    domain: 'binary_sensor',
+    friendlyName: 'Front Door',
+    icon: 'mdi:door-open',
+    state: 'off',
+    attributes: {
+      deviceClass: 'door',
+    },
+  },
+  {
+    entityId: 'button.restart_zigbee_bridge',
+    domain: 'button',
+    friendlyName: 'Restart Zigbee Bridge',
+    icon: 'mdi:restart',
+    state: 'unknown',
+    attributes: {
+      deviceClass: 'restart',
+    },
+  },
+  {
+    entityId: 'automation.office_motion_lights',
+    domain: 'automation',
+    friendlyName: 'Office Motion Lights',
+    icon: 'mdi:robot-outline',
+    state: 'on',
     attributes: {},
   },
 ];

@@ -19,6 +19,11 @@ import {
   toLvglHex,
 } from '../tokens/designTokens';
 import { CanvasProject, ThemeMode, TileInstance } from '../types/project';
+import {
+  getBinarySensorStateLabels,
+  isStatelessActionEntity,
+  resolveActionTarget,
+} from './haEntityHelpers';
 
 const MDI_WEBFONT_URL =
   'https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf';
@@ -688,7 +693,7 @@ function buildTileWidgetLines(
       lines.push('                  - lvgl.widget.show: dimmer_modal_backdrop');
     }
   } else if (tile.type === 'action' && entityId) {
-    const actionName = entityId.startsWith('script.') ? 'script.turn_on' : 'scene.turn_on';
+    const { service: actionName } = resolveActionTarget(entityId);
     lines.push('                on_short_click:');
     lines.push('                  - homeassistant.action:');
     lines.push(`                      action: ${actionName}`);
@@ -1066,7 +1071,8 @@ function buildTileWidgetLines(
       );
     }
   } else if (tile.type === 'sensor') {
-    const unitText = tile.options?.unit?.trim() ?? '';
+    const isBinary = Boolean(entityId?.startsWith('binary_sensor.'));
+    const unitText = isBinary ? '' : (tile.options?.unit?.trim() ?? '');
     lines.push(
       '                  - obj:',
       `                      id: ${tw.iconBoxId}`,
@@ -1074,6 +1080,7 @@ function buildTileWidgetLines(
       `                      width: ${iconBoxSize}`,
       `                      height: ${iconBoxSize}`,
       `                      styles: ${STYLE_IDS.subpill}`,
+      ...(isBinary ? ['                      checked:', `                        styles: ${STYLE_IDS.amberPill}`] : []),
       '                      clickable: false',
       '                      scrollable: false',
       '                      widgets:',
@@ -1084,7 +1091,7 @@ function buildTileWidgetLines(
       `                            text_font: ${iconFontId}`,
       '                  - label:',
       '                      align: TOP_RIGHT',
-      '                      text: "SENSOR"',
+      `                      text: ${isBinary ? '"BINARY"' : '"SENSOR"'}`,
       `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
       `                      styles: ${STYLE_IDS.textMuted}`,
       '                  - label:',
@@ -1118,7 +1125,7 @@ function buildTileWidgetLines(
       `                      styles: ${STYLE_IDS.textMuted}`
     );
   } else if (tile.type === 'action') {
-    const subText = entityId?.startsWith('script.') ? 'Script' : 'Scene';
+    const { subtitle: subText } = resolveActionTarget(entityId);
     lines.push(
       '                  - obj:',
       `                      id: ${tw.iconBoxId}`,
@@ -1317,34 +1324,88 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
           );
         }
       } else if (tw.tile.type === 'sensor') {
-        lines.push(
-          '      - lvgl.widget.update:',
-          `          id: ${tw.cardId}`,
-          '          state:',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.label.update:',
-          `          id: ${tw.iconLblId}`,
-          `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
-          '      - lvgl.label.update:',
-          `          id: ${tw.valueLblId}`,
-          '          text: !lambda \'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("—") : x;\''
-        );
+        const isBinary = sub.entityId.startsWith('binary_sensor.');
+        if (isBinary) {
+          const { onLabel, offLabel } = getBinarySensorStateLabels(tw.tile.options?.deviceClass);
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.cardId}`,
+            '          state:',
+            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
+            '      - lvgl.widget.update:',
+            `          id: ${tw.iconBoxId}`,
+            '          state:',
+            '            checked: !lambda \'return x == "on";\'',
+            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
+            '      - lvgl.label.update:',
+            `          id: ${tw.iconLblId}`,
+            `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
+            '      - lvgl.label.update:',
+            `          id: ${tw.valueLblId}`,
+            `          text: !lambda 'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("—"); if (x == "on") return std::string("${escapeCppString(onLabel)}"); if (x == "off") return std::string("${escapeCppString(offLabel)}"); return x;'`
+          );
+        } else {
+          const decimals = tw.tile.options?.decimals;
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.cardId}`,
+            '          state:',
+            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
+            '      - lvgl.label.update:',
+            `          id: ${tw.iconLblId}`,
+            `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
+            '      - lvgl.label.update:',
+            `          id: ${tw.valueLblId}`,
+            '          text: !lambda |-',
+            '            if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("—");',
+            '            if (x.size() >= 16 && x[4] == \'-\' && x[7] == \'-\' && x[10] == \'T\') return x.substr(11, 5);',
+            '            char *end = nullptr;',
+            '            double val = strtod(x.c_str(), &end);',
+            '            if (end != x.c_str() && *end == \'\\0\' && std::isfinite(val)) {'
+          );
+          if (typeof decimals === 'number') {
+            lines.push(
+              '              char buf[32];',
+              `              snprintf(buf, sizeof(buf), "%.${decimals}f", val);`,
+              '              return std::string(buf);'
+            );
+          } else {
+            lines.push(
+              '              size_t dot = x.find(\'.\');',
+              '              if (dot != std::string::npos && (x.size() - dot - 1) > 2) {',
+              '                char buf[32];',
+              '                snprintf(buf, sizeof(buf), "%.2f", val);',
+              '                std::string out(buf);',
+              '                while (!out.empty() && out.back() == \'0\') out.pop_back();',
+              '                if (!out.empty() && out.back() == \'.\') out.pop_back();',
+              '                return out;',
+              '              }'
+            );
+          }
+          lines.push(
+            '            }',
+            '            return x;'
+          );
+        }
       } else if (tw.tile.type === 'action') {
-        const defaultSub = sub.entityId.startsWith('script.') ? 'Script' : 'Scene';
+        const offlineExpr = isStatelessActionEntity(sub.entityId)
+          ? 'x == "unavailable"'
+          : 'x == "unavailable" || x == "unknown" || x.empty()';
+        const { subtitle: defaultSub } = resolveActionTarget(sub.entityId);
         lines.push(
           '      - lvgl.widget.update:',
           `          id: ${tw.cardId}`,
           '          state:',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
           '      - lvgl.label.update:',
           `          id: ${tw.iconLblId}`,
-          `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
           '      - lvgl.label.update:',
           `          id: ${tw.badgeLblId}`,
-          '          text: !lambda \'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("N/A") : std::string("Run");\'',
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("Run");'`,
           '      - lvgl.label.update:',
           `          id: ${tw.subLblId}`,
-          `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("Unavailable") : std::string("${defaultSub}");'`
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("Unavailable") : std::string("${escapeCppString(defaultSub)}");'`
         );
       }
     }

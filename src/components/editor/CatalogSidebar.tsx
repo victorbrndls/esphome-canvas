@@ -33,6 +33,7 @@ import {
   formatHaHostDisplay,
   readHaCredentials,
 } from '../../storage/haCredentialsStorage';
+import { formatSensorDisplayValue } from '../../utils/haEntityHelpers';
 import { resolveEntityTileBlueprint } from '../../utils/tileCatalog';
 import { HaConnectionErrorCard } from '../HaConnectionErrorCard';
 import { MdiIcon } from '../MdiIcon';
@@ -78,8 +79,22 @@ function formatEntityStatePreview(entity: HaCatalogEntity): string {
       ? `${entity.state} · ${entity.attributes.currentPosition}%`
       : entity.state;
   }
-  if (entity.domain === 'sensor' && entity.attributes.unitOfMeasurement) {
-    return `${entity.state} ${entity.attributes.unitOfMeasurement}`;
+  if (entity.domain === 'binary_sensor') {
+    const formatted = formatSensorDisplayValue(entity.state, {
+      entityId: entity.entityId,
+      deviceClass: entity.attributes.deviceClass,
+    });
+    return formatted === '—' ? entity.state : formatted;
+  }
+  if (entity.domain === 'sensor') {
+    const formatted = formatSensorDisplayValue(entity.state, {
+      entityId: entity.entityId,
+      deviceClass: entity.attributes.deviceClass,
+    });
+    const displayValue = formatted === '—' ? entity.state : formatted;
+    return entity.attributes.unitOfMeasurement
+      ? `${displayValue} ${entity.attributes.unitOfMeasurement}`
+      : displayValue;
   }
   return entity.state;
 }
@@ -92,6 +107,7 @@ export function CatalogSidebar({
 }: CatalogSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<DomainFilter>('all');
+  const [hideDiagnostic, setHideDiagnostic] = useState(true);
   const [showConnectForm, setShowConnectForm] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
   const [tokenDraft, setTokenDraft] = useState('');
@@ -198,20 +214,33 @@ export function CatalogSidebar({
     haCatalog.disconnect();
   };
 
+  const diagnosticCount = useMemo(
+    () => haCatalog.entities.filter((entity) => entity.attributes.isDiagnostic).length,
+    [haCatalog.entities]
+  );
+
+  const visiblePool = useMemo(
+    () =>
+      hideDiagnostic
+        ? haCatalog.entities.filter((entity) => !entity.attributes.isDiagnostic)
+        : haCatalog.entities,
+    [haCatalog.entities, hideDiagnostic]
+  );
+
   const domainCounts = useMemo(() => {
     const counts = new Map<HaEntityDomain, number>();
     for (const domain of HA_ENTITY_DOMAINS) {
       counts.set(domain, 0);
     }
-    for (const entity of haCatalog.entities) {
+    for (const entity of visiblePool) {
       counts.set(entity.domain, (counts.get(entity.domain) ?? 0) + 1);
     }
     return counts;
-  }, [haCatalog.entities]);
+  }, [visiblePool]);
 
   const filteredEntities = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
-    return haCatalog.entities.filter((entity) => {
+    return visiblePool.filter((entity) => {
       if (selectedDomain !== 'all' && entity.domain !== selectedDomain) {
         return false;
       }
@@ -223,7 +252,7 @@ export function CatalogSidebar({
         entity.entityId.toLowerCase().includes(needle)
       );
     });
-  }, [haCatalog.entities, searchQuery, selectedDomain]);
+  }, [visiblePool, searchQuery, selectedDomain]);
 
   const handleDragStart = (event: DragEvent, item: CanvasDragItem) => {
     const payload = JSON.stringify(item);
@@ -462,7 +491,7 @@ export function CatalogSidebar({
                 : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
             }`}
           >
-            All ({haCatalog.entities.length})
+            All ({visiblePool.length})
           </button>
           {HA_ENTITY_DOMAINS.map((domain) => {
             const isSelected = selectedDomain === domain;
@@ -484,6 +513,21 @@ export function CatalogSidebar({
           })}
         </div>
 
+        {diagnosticCount > 0 && (
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-label="Toggle diagnostic and config entities"
+              onClick={() => setHideDiagnostic((prev) => !prev)}
+              className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-1 text-left text-[11px] font-medium text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
+            >
+              {hideDiagnostic
+                ? `Config/diag hidden (${diagnosticCount}) · Show`
+                : `Hide config/diag (${diagnosticCount})`}
+            </button>
+          </div>
+        )}
+
         {/* Entity List */}
         <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {filteredEntities.length === 0 ? (
@@ -495,8 +539,10 @@ export function CatalogSidebar({
               </p>
               <p className="mt-1 text-[11px] text-zinc-500">
                 {isLive && haCatalog.entities.length === 0
-                  ? 'Supports light, switch, input_boolean, cover, sensor, scene, and script.'
-                  : 'Try another keyword or clear the domain filter.'}
+                  ? 'Supports light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.'
+                  : hideDiagnostic && diagnosticCount > 0
+                    ? 'Try another keyword, clear the domain filter, or show hidden config/diagnostic entities.'
+                    : 'Try another keyword or clear the domain filter.'}
               </p>
             </div>
           ) : (

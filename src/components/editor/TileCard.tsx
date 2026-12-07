@@ -11,6 +11,11 @@ import {
   fontTokenToCss,
 } from '../../tokens/designTokens';
 import { ThemeMode, TileInstance } from '../../types/project';
+import {
+  formatSensorDisplayValue,
+  isEntityStateUnavailable,
+  resolveActionTarget,
+} from '../../utils/haEntityHelpers';
 import { MdiIcon } from '../MdiIcon';
 import { InlineSlider } from './InlineSlider';
 
@@ -93,10 +98,11 @@ export function TileCard({
     }
   }, [isSimulate]);
 
+  const effectiveEntityId = tile.entityId ?? resolvedEntity?.entityId;
   const unavailable = isSimulate
     ? Boolean(simState?.unavailable)
     : resolvedEntity !== undefined &&
-      (resolvedEntity.state === 'unavailable' || resolvedEntity.state === 'unknown');
+      isEntityStateUnavailable(resolvedEntity.state, effectiveEntityId);
 
   const isOn = isSimulate
     ? (simState?.isOn ?? true)
@@ -120,7 +126,13 @@ export function TileCard({
     ? (simState?.sensorValue ?? '22.4')
     : unavailable
       ? '—'
-      : (resolvedEntity?.state ?? '22.4');
+      : resolvedEntity
+        ? formatSensorDisplayValue(resolvedEntity.state, {
+            entityId: effectiveEntityId,
+            deviceClass: tile.options?.deviceClass ?? resolvedEntity.attributes.deviceClass,
+            decimals: tile.options?.decimals,
+          })
+        : '22.4';
   const isActionFeedbackActive = isSimulate && Boolean(simState?.isActionFeedbackActive);
 
   const isActiveSurface =
@@ -494,7 +506,7 @@ export function TileCard({
           </div>
 
           <div className="mt-auto space-y-1.5">
-            {supportsPosition && (
+            {supportsPosition && !isCompact && (
               <InlineSlider
                 value={coverPosition}
                 panelTheme={panelTheme}
@@ -589,7 +601,11 @@ export function TileCard({
     }
 
     if (tile.type === 'sensor') {
-      const unit = tile.options?.unit ?? resolvedEntity?.attributes.unitOfMeasurement ?? '';
+      const isBinarySensor = Boolean(effectiveEntityId?.startsWith('binary_sensor.'));
+      const unit = isBinarySensor
+        ? ''
+        : (tile.options?.unit ?? resolvedEntity?.attributes.unitOfMeasurement ?? '');
+      const binaryActive = isBinarySensor && !unavailable && isOn;
       return (
         <>
           <div className="flex items-center justify-between gap-1">
@@ -599,8 +615,12 @@ export function TileCard({
                 width: GEOMETRY_TOKENS.iconBoxSensorPx,
                 height: GEOMETRY_TOKENS.iconBoxSensorPx,
                 borderRadius: GEOMETRY_TOKENS.iconBoxRadiusPx,
-                backgroundColor: palette.subPillBg,
-                color: unavailable ? palette.textUnavailable : palette.subPillText,
+                backgroundColor: binaryActive ? palette.amber.softBg : palette.subPillBg,
+                color: unavailable
+                  ? palette.textUnavailable
+                  : binaryActive
+                    ? palette.amber.text
+                    : palette.subPillText,
               }}
             >
               <MdiIcon path={iconPath} size={MDI_FONT_TOKENS.sm.sizePx} />
@@ -615,13 +635,14 @@ export function TileCard({
                   color: palette.textMuted,
                 }}
               >
-                Sensor
+                {isBinarySensor ? 'Binary' : 'Sensor'}
               </span>
             )}
           </div>
-          <div className="mt-auto">
-            <div className="flex items-baseline gap-0.5">
+          <div className="mt-auto min-w-0">
+            <div className="flex min-w-0 items-baseline gap-0.5">
               <span
+                className="min-w-0 truncate"
                 style={{
                   ...fontTokenToCss(INTER_FONT_TOKENS.sensorValue),
                   letterSpacing: '-0.02em',
@@ -632,6 +653,7 @@ export function TileCard({
               </span>
               {!unavailable && unit && (
                 <span
+                  className="shrink-0"
                   style={{
                     ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
                     fontWeight: 500,
@@ -711,9 +733,7 @@ export function TileCard({
                 ? 'Offline'
                 : isActionFeedbackActive
                   ? 'Triggered'
-                  : tile.entityId?.startsWith('script.')
-                    ? 'Script'
-                    : 'Scene'}
+                  : resolveActionTarget(tile.entityId).subtitle}
             </div>
           </div>
         </>

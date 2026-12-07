@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { HaCatalogEntity, findMockEntity } from '../data/mockEntities';
 import { INTERACTION_TOKENS } from '../tokens/designTokens';
 import { TileInstance } from '../types/project';
+import {
+  formatSensorDisplayValue,
+  isEntityStateUnavailable,
+} from '../utils/haEntityHelpers';
 
 export type CanvasMode = 'edit' | 'simulate';
 export type CoverCommand = 'open' | 'stop' | 'close';
@@ -44,9 +48,10 @@ function resolveBaselineState(
   entity?: HaCatalogEntity
 ): Omit<ResolvedTileSimState, 'isActionFeedbackActive'> & { lastNonZeroBrightness: number } {
   const resolvedEntity = entity ?? findMockEntity(tile.entityId);
+  const effectiveEntityId = tile.entityId ?? resolvedEntity?.entityId;
   const naturalUnavailable =
     resolvedEntity !== undefined &&
-    (resolvedEntity.state === 'unavailable' || resolvedEntity.state === 'unknown');
+    isEntityStateUnavailable(resolvedEntity.state, effectiveEntityId);
 
   const baseIsOn = resolvedEntity ? resolvedEntity.state === 'on' : true;
 
@@ -63,13 +68,21 @@ function resolveBaselineState(
         ? 0
         : 65;
 
+  const sensorValue = resolvedEntity
+    ? formatSensorDisplayValue(resolvedEntity.state, {
+        entityId: effectiveEntityId,
+        deviceClass: tile.options?.deviceClass ?? resolvedEntity.attributes.deviceClass,
+        decimals: tile.options?.decimals,
+      })
+    : '22.4';
+
   return {
     isOn: baseIsOn,
     brightness: baseBrightness,
     lastNonZeroBrightness: baseNonZeroBrightness,
     coverPosition: baseCoverPosition,
     coverCommand: null,
-    sensorValue: resolvedEntity?.state ?? '22.4',
+    sensorValue,
     unavailable: naturalUnavailable,
   };
 }

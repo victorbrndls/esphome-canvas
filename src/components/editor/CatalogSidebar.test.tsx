@@ -311,4 +311,81 @@ describe('CatalogSidebar live HA connection controls', () => {
     const remountedAside = container.querySelector('aside') as HTMLElement;
     expect(remountedAside.style.width).toBe(`${DEFAULT_LEFT_SIDEBAR_WIDTH + 32}px`);
   });
+
+  it('hides diagnostic/config entities by default and allows toggling them visible', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify([
+          {
+            entity_id: 'switch.0xa4c13803ae3d33cb',
+            state: 'off',
+            attributes: { friendly_name: 'Plug (A)' },
+          },
+          {
+            entity_id: 'button.plug_a_identify',
+            state: 'unknown',
+            attributes: { friendly_name: 'Plug (A) Identify', device_class: 'identify' },
+          },
+          {
+            entity_id: 'switch.0xa4c13803ae3d33cb_child_lock',
+            state: 'off',
+            attributes: { friendly_name: 'Plug (A) Child lock' },
+          },
+          {
+            entity_id: 'binary_sensor.door_sensor_g_tamper',
+            state: 'on',
+            attributes: { friendly_name: 'Door Sensor (G) Tamper', device_class: 'tamper' },
+          },
+          {
+            entity_id: 'sensor.0xa4c138fea3fbe8f8_temperature',
+            state: 'unavailable',
+            attributes: {
+              friendly_name: 'Motion Sensor MM B Temperature',
+              device_class: 'temperature',
+              unit_of_measurement: '°C',
+              restored: true,
+            },
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    localStorage.setItem(HA_URL_STORAGE_KEY, 'http://homeassistant.local:8123');
+    localStorage.setItem(HA_TOKEN_STORAGE_KEY, 'live-token-abc');
+
+    await act(async () => {
+      root.render(<SidebarHarness />);
+    });
+
+    // Header shows total live entities (5), domain All pill shows visible count (1)
+    expect(container.textContent).toContain('Live HA (5)');
+    expect(container.textContent).toContain('All (1)');
+    expect(container.textContent).toContain('Plug (A)');
+    expect(container.textContent).not.toContain('Plug (A) Identify');
+    expect(container.textContent).not.toContain('Plug (A) Child lock');
+    expect(container.textContent).not.toContain('Door Sensor (G) Tamper');
+    expect(container.textContent).not.toContain('Motion Sensor MM B Temperature');
+
+    const toggleDiagBtn = container.querySelector(
+      'button[aria-label="Toggle diagnostic and config entities"]'
+    ) as HTMLButtonElement;
+    expect(toggleDiagBtn.textContent).toContain('Config/diag hidden (4)');
+
+    await act(async () => {
+      toggleDiagBtn.click();
+    });
+
+    expect(container.textContent).toContain('All (5)');
+    expect(container.textContent).toContain('Plug (A) Identify');
+    expect(container.textContent).toContain('Plug (A) Child lock');
+    expect(container.textContent).toContain('Door Sensor (G) Tamper');
+    expect(container.textContent).toContain('Motion Sensor MM B Temperature');
+
+    await act(async () => {
+      toggleDiagBtn.click();
+    });
+    expect(container.textContent).toContain('All (1)');
+    expect(container.textContent).not.toContain('Plug (A) Identify');
+  });
 });

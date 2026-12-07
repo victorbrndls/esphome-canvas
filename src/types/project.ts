@@ -7,6 +7,8 @@ export type TileSizePreset = '1x1' | '2x1' | '2x2';
 export interface TileOptions {
   supportsPosition?: boolean;
   unit?: string;
+  deviceClass?: string;
+  decimals?: number;
 }
 
 export type TileType =
@@ -152,6 +154,17 @@ function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
   }
   if (typeof raw.unit === 'string' && raw.unit.trim()) {
     clean.unit = raw.unit.trim();
+  }
+  if (typeof raw.deviceClass === 'string' && raw.deviceClass.trim()) {
+    clean.deviceClass = raw.deviceClass.trim().toLowerCase();
+  }
+  if (
+    typeof raw.decimals === 'number' &&
+    Number.isInteger(raw.decimals) &&
+    raw.decimals >= 0 &&
+    raw.decimals <= 4
+  ) {
+    clean.decimals = raw.decimals;
   }
   return Object.keys(clean).length > 0 ? clean : undefined;
 }

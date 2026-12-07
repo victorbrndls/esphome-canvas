@@ -1,39 +1,66 @@
 import {
+  mdiAccountLock,
+  mdiAlarmLight,
   mdiAlertCircleOutline,
+  mdiBattery,
+  mdiBattery60,
+  mdiBatteryAlertVariantOutline,
+  mdiBatteryMinus,
   mdiBellOutline,
   mdiBlinds,
   mdiBlindsOpen,
+  mdiBrightness5,
   mdiBrightness6,
+  mdiCash,
   mdiCeilingLight,
   mdiCircleOutline,
+  mdiClockOutline,
   mdiClose,
   mdiCoffeeMakerOutline,
+  mdiCpu64Bit,
+  mdiCurrentAc,
   mdiCurtains,
+  mdiDatabaseOutline,
   mdiDoorOpen,
   mdiFan,
   mdiFlashOutline,
   mdiFloorLamp,
   mdiGarageVariant,
+  mdiGestureTapButton,
+  mdiHome,
+  mdiHomeOutline,
   mdiLamp,
+  mdiLanConnect,
+  mdiLedOn,
   mdiLedStripVariant,
   mdiLightbulb,
   mdiLightbulbOutline,
+  mdiMemory,
   mdiMotionSensor,
   mdiPaletteOutline,
   mdiPlayCircleOutline,
   mdiPowerPlugOutline,
   mdiRadiator,
+  mdiRestart,
+  mdiRobotOutline,
   mdiScriptTextOutline,
+  mdiServerNetwork,
+  mdiShieldAlertOutline,
+  mdiShieldHome,
   mdiShieldHomeOutline,
+  mdiSineWave,
   mdiSleep,
   mdiSpeaker,
   mdiTelevision,
+  mdiTemperatureCelsius,
   mdiThermometer,
   mdiToggleSwitchOutline,
+  mdiVibrate,
   mdiWaterPercent,
   mdiWeatherNight,
   mdiWhiteBalanceSunny,
   mdiWindowShutter,
+  mdiZigbee,
 } from '@mdi/js';
 import { TileInstance } from '../types/project';
 
@@ -48,10 +75,12 @@ export const CURATED_MDI_ICONS: MdiIconEntry[] = [
   { id: 'mdi:lightbulb', label: 'Lightbulb', path: mdiLightbulb, codepoint: 0xf0335 },
   { id: 'mdi:lightbulb-outline', label: 'Light Outline', path: mdiLightbulbOutline, codepoint: 0xf0336 },
   { id: 'mdi:brightness-6', label: 'Dimmer', path: mdiBrightness6, codepoint: 0xf00df },
+  { id: 'mdi:brightness-5', label: 'Illuminance', path: mdiBrightness5, codepoint: 0xf00de },
   { id: 'mdi:ceiling-light', label: 'Ceiling Light', path: mdiCeilingLight, codepoint: 0xf0769 },
   { id: 'mdi:lamp', label: 'Table Lamp', path: mdiLamp, codepoint: 0xf06b5 },
   { id: 'mdi:floor-lamp', label: 'Floor Lamp', path: mdiFloorLamp, codepoint: 0xf08dd },
   { id: 'mdi:led-strip-variant', label: 'LED Strip', path: mdiLedStripVariant, codepoint: 0xf1051 },
+  { id: 'mdi:led-on', label: 'LED Indicator', path: mdiLedOn, codepoint: 0xf032c },
   { id: 'mdi:toggle-switch-outline', label: 'Toggle Switch', path: mdiToggleSwitchOutline, codepoint: 0xf0a1a },
   { id: 'mdi:power-plug-outline', label: 'Smart Plug', path: mdiPowerPlugOutline, codepoint: 0xf1425 },
   { id: 'mdi:fan', label: 'Fan', path: mdiFan, codepoint: 0xf0210 },
@@ -62,20 +91,45 @@ export const CURATED_MDI_ICONS: MdiIconEntry[] = [
   { id: 'mdi:curtains', label: 'Curtains', path: mdiCurtains, codepoint: 0xf1846 },
   { id: 'mdi:garage-variant', label: 'Garage', path: mdiGarageVariant, codepoint: 0xf12d3 },
   { id: 'mdi:thermometer', label: 'Temperature', path: mdiThermometer, codepoint: 0xf050f },
+  { id: 'mdi:temperature-celsius', label: 'Celsius', path: mdiTemperatureCelsius, codepoint: 0xf0504 },
   { id: 'mdi:water-percent', label: 'Humidity', path: mdiWaterPercent, codepoint: 0xf058e },
   { id: 'mdi:flash-outline', label: 'Power', path: mdiFlashOutline, codepoint: 0xf06d5 },
+  { id: 'mdi:sine-wave', label: 'Voltage', path: mdiSineWave, codepoint: 0xf095b },
+  { id: 'mdi:current-ac', label: 'Current (AC)', path: mdiCurrentAc, codepoint: 0xf1480 },
+  { id: 'mdi:cash', label: 'Cost / Monetary', path: mdiCash, codepoint: 0xf0114 },
+  { id: 'mdi:database-outline', label: 'Data Size', path: mdiDatabaseOutline, codepoint: 0xf1632 },
+  { id: 'mdi:clock-outline', label: 'Clock / Timestamp', path: mdiClockOutline, codepoint: 0xf0150 },
+  { id: 'mdi:battery', label: 'Battery', path: mdiBattery, codepoint: 0xf0079 },
+  { id: 'mdi:battery-60', label: 'Battery 60%', path: mdiBattery60, codepoint: 0xf007f },
+  { id: 'mdi:battery-minus', label: 'Battery Discharging', path: mdiBatteryMinus, codepoint: 0xf008c },
+  { id: 'mdi:battery-alert-variant-outline', label: 'Battery Low', path: mdiBatteryAlertVariantOutline, codepoint: 0xf10cd },
+  { id: 'mdi:cpu-64-bit', label: 'CPU', path: mdiCpu64Bit, codepoint: 0xf0ee0 },
+  { id: 'mdi:memory', label: 'Memory', path: mdiMemory, codepoint: 0xf035b },
+  { id: 'mdi:server-network', label: 'Server / Disk', path: mdiServerNetwork, codepoint: 0xf048d },
+  { id: 'mdi:zigbee', label: 'Zigbee', path: mdiZigbee, codepoint: 0xf0d41 },
+  { id: 'mdi:lan-connect', label: 'Connectivity', path: mdiLanConnect, codepoint: 0xf0318 },
   { id: 'mdi:motion-sensor', label: 'Motion', path: mdiMotionSensor, codepoint: 0xf0d91 },
+  { id: 'mdi:vibrate', label: 'Vibration', path: mdiVibrate, codepoint: 0xf0566 },
   { id: 'mdi:door-open', label: 'Door', path: mdiDoorOpen, codepoint: 0xf081c },
+  { id: 'mdi:home', label: 'Home', path: mdiHome, codepoint: 0xf02dc },
+  { id: 'mdi:home-outline', label: 'Home Outline', path: mdiHomeOutline, codepoint: 0xf06a1 },
+  { id: 'mdi:account-lock', label: 'Lock / Child Lock', path: mdiAccountLock, codepoint: 0xf115e },
   { id: 'mdi:palette-outline', label: 'Scene', path: mdiPaletteOutline, codepoint: 0xf0e0c },
   { id: 'mdi:play-circle-outline', label: 'Play / Run', path: mdiPlayCircleOutline, codepoint: 0xf040d },
   { id: 'mdi:script-text-outline', label: 'Script', path: mdiScriptTextOutline, codepoint: 0xf0bc3 },
+  { id: 'mdi:gesture-tap-button', label: 'Button Press', path: mdiGestureTapButton, codepoint: 0xf12a8 },
+  { id: 'mdi:restart', label: 'Restart', path: mdiRestart, codepoint: 0xf0709 },
+  { id: 'mdi:robot-outline', label: 'Automation', path: mdiRobotOutline, codepoint: 0xf167a },
   { id: 'mdi:weather-night', label: 'Night', path: mdiWeatherNight, codepoint: 0xf0594 },
   { id: 'mdi:white-balance-sunny', label: 'Sunny', path: mdiWhiteBalanceSunny, codepoint: 0xf05a8 },
   { id: 'mdi:sleep', label: 'Sleep', path: mdiSleep, codepoint: 0xf04b2 },
   { id: 'mdi:television', label: 'TV', path: mdiTelevision, codepoint: 0xf0502 },
   { id: 'mdi:speaker', label: 'Speaker', path: mdiSpeaker, codepoint: 0xf04c3 },
   { id: 'mdi:coffee-maker-outline', label: 'Coffee', path: mdiCoffeeMakerOutline, codepoint: 0xf181b },
+  { id: 'mdi:shield-home', label: 'Shield Home', path: mdiShieldHome, codepoint: 0xf068a },
   { id: 'mdi:shield-home-outline', label: 'Home Guard', path: mdiShieldHomeOutline, codepoint: 0xf0ccb },
+  { id: 'mdi:shield-alert-outline', label: 'Tamper / Security', path: mdiShieldAlertOutline, codepoint: 0xf0ecd },
+  { id: 'mdi:alarm-light', label: 'Alarm Light', path: mdiAlarmLight, codepoint: 0xf078f },
   { id: 'mdi:bell-outline', label: 'Alert', path: mdiBellOutline, codepoint: 0xf009c },
   { id: 'mdi:alert-circle-outline', label: 'Unavailable', path: mdiAlertCircleOutline, codepoint: 0xf05d6 },
   { id: 'mdi:close', label: 'Close', path: mdiClose, codepoint: 0xf0156 },
@@ -88,11 +142,63 @@ const MDI_ENTRY_MAP = new Map<string, MdiIconEntry>(
   CURATED_MDI_ICONS.map((entry) => [entry.id, entry])
 );
 
+const MDI_ICON_ALIASES: Record<string, string> = {
+  'mdi:palette': 'mdi:palette-outline',
+  'mdi:power-plug': 'mdi:power-plug-outline',
+  'mdi:toggle-switch': 'mdi:toggle-switch-outline',
+  'mdi:flash': 'mdi:flash-outline',
+  'mdi:bell': 'mdi:bell-outline',
+  'mdi:alert-circle': 'mdi:alert-circle-outline',
+  'mdi:alarm-light-outline': 'mdi:alarm-light',
+  'mdi:robot': 'mdi:robot-outline',
+  'mdi:timer': 'mdi:clock-outline',
+  'mdi:timer-outline': 'mdi:clock-outline',
+  'mdi:av-timer': 'mdi:clock-outline',
+  'mdi:database': 'mdi:database-outline',
+  'mdi:battery-outline': 'mdi:battery',
+  'mdi:battery-10': 'mdi:battery-alert-variant-outline',
+  'mdi:battery-20': 'mdi:battery-alert-variant-outline',
+  'mdi:battery-30': 'mdi:battery-60',
+  'mdi:battery-40': 'mdi:battery-60',
+  'mdi:battery-50': 'mdi:battery-60',
+  'mdi:battery-70': 'mdi:battery-60',
+  'mdi:battery-80': 'mdi:battery',
+  'mdi:battery-90': 'mdi:battery',
+  'mdi:battery-100': 'mdi:battery',
+  'mdi:battery-low': 'mdi:battery-alert-variant-outline',
+  'mdi:battery-alert': 'mdi:battery-alert-variant-outline',
+  'mdi:door': 'mdi:door-open',
+  'mdi:door-closed': 'mdi:door-open',
+  'mdi:curtains-closed': 'mdi:curtains',
+  'mdi:window-shutter-open': 'mdi:window-shutter',
+  'mdi:script-text': 'mdi:script-text-outline',
+  'mdi:play-circle': 'mdi:play-circle-outline',
+  'mdi:coffee-maker': 'mdi:coffee-maker-outline',
+  'mdi:shield-alert': 'mdi:shield-alert-outline',
+  'mdi:wifi': 'mdi:lan-connect',
+  'mdi:human-greeting-proximity': 'mdi:motion-sensor',
+};
+
+/**
+ * Normalizes an `mdi:*` icon ID, resolving known solid/outline/level aliases.
+ */
+export function normalizeMdiIconId(iconId: string): string {
+  const normalized = iconId.trim().toLowerCase();
+  return MDI_ICON_ALIASES[normalized] ?? normalized;
+}
+
+/**
+ * Checks whether an `mdi:*` icon string resolves to a supported curated entry.
+ */
+export function hasMdiEntry(iconId: string): boolean {
+  return MDI_ENTRY_MAP.has(normalizeMdiIconId(iconId));
+}
+
 /**
  * Resolves an `mdi:*` icon string to its curated entry (SVG path + Plane 15 codepoint).
  */
 export function resolveMdiEntry(iconId: string): MdiIconEntry {
-  const normalized = iconId.trim().toLowerCase();
+  const normalized = normalizeMdiIconId(iconId);
   return MDI_ENTRY_MAP.get(normalized) ?? DEFAULT_MDI_ENTRY;
 }
 
