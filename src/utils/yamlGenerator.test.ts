@@ -2,8 +2,83 @@ import { describe, expect, it } from 'vitest';
 import { createNewProject } from '../types/project';
 import { generatePanelYaml } from './yamlGenerator';
 
-describe('generatePanelYaml shared token parity', () => {
-  it('emits matching geometry, Light/Dark LVGL styles, Inter fonts, and subsetted MDI glyphs', () => {
+function extractDeclaredIds(yaml: string): string[] {
+  const ids: string[] = [];
+  const lines = yaml.split('\n');
+  const declarationParents = new Set([
+    'obj',
+    'label',
+    'button',
+    'slider',
+    'platform',
+  ]);
+  const actionReferenceParents = new Set([
+    'lvgl.style.update',
+    'lvgl.widget.update',
+    'lvgl.label.update',
+    'lvgl.slider.update',
+    'light.turn_off',
+    'light.turn_on',
+  ]);
+
+  let currentBlockKey = '';
+  let currentBlockIndent = -1;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
+    }
+    const indent = line.match(/^( *)/)?.[1].length ?? 0;
+
+    // List item declaring id directly: "- id: foo"
+    const listDeclMatch = line.match(/^\s*-\s+id:\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*$/);
+    if (listDeclMatch) {
+      ids.push(listDeclMatch[1]);
+      continue;
+    }
+
+    // Track enclosing mapping/list header ("- obj:", "- platform:", "lvgl.style.update:", etc.)
+    const headerMatch = line.match(/^\s*(?:-\s+)?([a-zA-Z0-9_.]+):(?:\s+.*)?$/);
+    if (headerMatch && headerMatch[1] !== 'id') {
+      if (trimmed.startsWith('- ') || indent <= currentBlockIndent || currentBlockIndent === -1) {
+        currentBlockKey = headerMatch[1];
+        currentBlockIndent = indent;
+      } else if (actionReferenceParents.has(headerMatch[1]) || declarationParents.has(headerMatch[1])) {
+        currentBlockKey = headerMatch[1];
+        currentBlockIndent = indent;
+      }
+      continue;
+    }
+
+    // Property "id: foo" directly inside a widget/platform declaration (and not an action block)
+    const propIdMatch = line.match(/^\s+id:\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*$/);
+    if (propIdMatch && !actionReferenceParents.has(currentBlockKey) && declarationParents.has(currentBlockKey)) {
+      ids.push(propIdMatch[1]);
+    }
+  }
+  return ids;
+}
+
+function assertValidYamlStructure(yaml: string): void {
+  const lines = yaml.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    expect(line, `Line ${i + 1} should not contain tab indentation`).not.toMatch(/^\t/);
+    const leadingSpaces = line.match(/^( *)/)?.[1].length ?? 0;
+    expect(leadingSpaces % 2, `Line ${i + 1} indentation should be even: "${line}"`).toBe(0);
+  }
+
+  expect(yaml).not.toContain('display_preview:');
+  expect(yaml).not.toContain('TODO');
+
+  const ids = extractDeclaredIds(yaml);
+  const uniqueIds = new Set(ids);
+  expect(ids.length).toBe(uniqueIds.size);
+}
+
+describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
+  it('emits Guition hardware preset, shared design tokens, Inter/MDI fonts, and 1x1 dimmer modal', () => {
     const project = createNewProject({
       name: 'Churrasqueira',
       deviceName: 'churrasqueira-panel',
@@ -11,6 +86,7 @@ describe('generatePanelYaml shared token parity', () => {
       rows: 4,
       showHeader: true,
       initialTheme: 'dark',
+      sleepTimeoutSeconds: 120,
     });
 
     project.pages[0].tiles = [
@@ -63,7 +139,7 @@ describe('generatePanelYaml shared token parity', () => {
         id: 'tile-sensor',
         type: 'sensor',
         entityId: 'sensor.temp',
-        label: 'Temp',
+        label: 'Temp Café',
         icon: 'mdi:thermometer',
         col: 2,
         row: 1,
@@ -84,33 +160,80 @@ describe('generatePanelYaml shared token parity', () => {
     ];
 
     const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+
+    // Guition ESP32-4848S040C_I hardware preset
+    expect(yaml).toContain('board: esp32-s3-devkitc-1');
+    expect(yaml).toContain('variant: esp32s3');
+    expect(yaml).toContain('type: esp-idf');
+    expect(yaml).toContain('CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"');
+    expect(yaml).toContain('CONFIG_SPIRAM_RODATA: "y"');
+    expect(yaml).toContain('psram:');
+    expect(yaml).toContain('mode: octal');
+    expect(yaml).toContain('speed: 80MHz');
+    expect(yaml).toContain('platform: st7701s');
+    expect(yaml).toContain('width: 480');
+    expect(yaml).toContain('height: 480');
+    expect(yaml).toContain('cs_pin: GPIO39');
+    expect(yaml).toContain('de_pin: GPIO18');
+    expect(yaml).toContain('hsync_pin: GPIO16');
+    expect(yaml).toContain('vsync_pin: GPIO17');
+    expect(yaml).toContain('pclk_pin: GPIO21');
+    expect(yaml).toContain('red: [GPIO11, GPIO12, GPIO13, GPIO14, GPIO0]');
+    expect(yaml).toContain('green: [GPIO8, GPIO20, GPIO3, GPIO46, GPIO9, GPIO10]');
+    expect(yaml).toContain('blue: [GPIO4, GPIO5, GPIO6, GPIO7, GPIO15]');
+    expect(yaml).toContain('platform: gt911');
+    expect(yaml).toContain('sda: GPIO19');
+    expect(yaml).toContain('scl: GPIO45');
+    expect(yaml).toContain('pin: GPIO38');
+    expect(yaml).toContain('id: display_backlight');
+
+    // !secret connectivity & modern OTA
+    expect(yaml).toContain('ssid: !secret wifi_ssid');
+    expect(yaml).toContain('password: !secret wifi_password');
+    expect(yaml).toContain('key: !secret api_encryption_key');
+    expect(yaml).toContain('platform: esphome');
+    expect(yaml).toContain('password: !secret ota_password');
+
+    // Idle sleep + tap-to-wake
+    expect(yaml).toContain('timeout: 120s');
+    expect(yaml).toContain('lvgl.pause:');
+    expect(yaml).toContain('lvgl.is_paused:');
+    expect(yaml).toContain('lvgl.resume:');
 
     // Exact shared pixel geometry
-    expect(yaml).toContain('resolution: 480x480');
     expect(yaml).toContain('height: 36');
     expect(yaml).toContain('pad_all: 12');
     expect(yaml).toContain('pad_row: 8');
     expect(yaml).toContain('pad_column: 8');
     expect(yaml).toContain('grid_columns: [108, 108, 108, 108]');
     expect(yaml).toContain('grid_rows: [99, 99, 99, 99]');
-    expect(yaml).toContain('width: 224');
+    expect(yaml).toContain('224x99px');
     expect(yaml).toContain('radius: 16');
 
-    // Dual Light / Dark LVGL styles using 0xRRGGBB tokens
-    expect(yaml).toContain('id: tile_dark');
+    // Dual Light / Dark LVGL styles using 0xRRGGBB tokens + runtime scripts
+    expect(yaml).toContain('id: style_tile');
     expect(yaml).toContain('bg_color: 0x1A1C21');
-    expect(yaml).toContain('id: tile_dark_active');
+    expect(yaml).toContain('id: style_tile_active');
     expect(yaml).toContain('bg_color: 0x25231C');
-    expect(yaml).toContain('id: tile_light');
     expect(yaml).toContain('bg_color: 0xFFFFFF');
-    expect(yaml).toContain('id: tile_light_active');
     expect(yaml).toContain('bg_color: 0xFFFBEB');
+    expect(yaml).toContain('id: apply_dark_theme');
+    expect(yaml).toContain('id: apply_light_theme');
+    expect(yaml).toContain('id: toggle_panel_theme');
+    expect(yaml).toContain('lvgl.style.update:');
+    expect(yaml).toContain('script.execute: toggle_panel_theme');
 
-    // Inter font definitions & subsetted MDI glyphs
+    // Inter font definitions (with GF_Latin_Kernel + extra non-ASCII glyphs) & subsetted MDI glyphs
+    expect(yaml).toContain('file: "gfonts://Inter@600"');
     expect(yaml).toContain('id: font_inter_10_semi');
     expect(yaml).toContain('id: font_inter_20_bold');
     expect(yaml).toContain('id: font_inter_24_bold');
+    expect(yaml).toContain('- GF_Latin_Kernel');
+    expect(yaml).toContain('- "°"');
+    expect(yaml).toContain('- "é"');
     expect(yaml).toContain('id: font_mdi_17');
+    expect(yaml).toContain('glyphsets: []');
     expect(yaml).toContain('"\\U000F0769" # mdi:ceiling-light');
     expect(yaml).toContain('"\\U000F0335" # mdi:lightbulb');
     expect(yaml).toContain('"\\U000F0594" # mdi:weather-night');
@@ -118,13 +241,175 @@ describe('generatePanelYaml shared token parity', () => {
     expect(yaml).toContain('"\\U000F0156" # mdi:close');
     expect(yaml).toContain('"\\U000F05D6" # mdi:alert-circle-outline');
 
-    // 1x1 Dimmer modal overlay configuration
+    // 1x1 Dimmer modal overlay + long_press_time
+    expect(yaml).toContain('id: dimmer_modal_backdrop');
     expect(yaml).toContain('id: dimmer_modal_overlay');
-    expect(yaml).toContain('hold_threshold_ms: 400');
+    expect(yaml).toContain('long_press_time: 400ms');
+    expect(yaml).toContain('lvgl.widget.show: dimmer_modal_backdrop');
 
     // Credential stripping invariant
     expect(yaml).not.toContain('HA_TOKEN');
     expect(yaml).not.toContain('HA_URL');
     expect(yaml).not.toContain('Bearer ');
+  });
+
+  it('omits idle sleep, top header, and HA time when disabled and supports light initialTheme & custom grids', () => {
+    const project = createNewProject({
+      name: 'Hallway',
+      deviceName: 'hallway-panel',
+      cols: 3,
+      rows: 5,
+      showHeader: false,
+      initialTheme: 'light',
+      sleepTimeoutSeconds: 0,
+    });
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+
+    expect(yaml).not.toContain('on_idle:');
+    expect(yaml).not.toContain('lvgl.pause:');
+    expect(yaml).not.toContain('lvgl.is_paused:');
+    expect(yaml).not.toContain('id: ha_time');
+    expect(yaml).not.toContain('id: header_status_dot');
+    expect(yaml).toContain("initial_value: 'false'");
+    expect(yaml).toContain('height: 480');
+    expect(yaml).toContain('grid_columns: [147, 147, 146]');
+    expect(yaml).toContain('grid_rows: [85, 85, 85, 85, 84]');
+    expect(yaml).toContain('widgets: []');
+    expect(yaml).not.toContain('text_sensor:');
+  });
+
+  it('emits two-way Home Assistant bindings, unavailable handling, and deduplicates shared entities', () => {
+    const project = createNewProject({
+      name: 'Actions & Bindings',
+      deviceName: 'actions-panel',
+      cols: 4,
+      rows: 4,
+    });
+
+    project.pages[0].tiles = [
+      {
+        id: 't-toggle-a',
+        type: 'toggle',
+        entityId: 'light.porch',
+        label: 'Porch A',
+        icon: 'mdi:lightbulb',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 't-toggle-b',
+        type: 'toggle',
+        entityId: 'light.porch',
+        label: 'Porch B',
+        icon: 'mdi:lightbulb-outline',
+        col: 1,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 't-dimmer',
+        type: 'dimmer',
+        entityId: 'light.kitchen',
+        label: 'Kitchen',
+        icon: 'mdi:brightness-6',
+        col: 2,
+        row: 0,
+        colSpan: 2,
+        rowSpan: 1,
+      },
+      {
+        id: 't-cover-pos',
+        type: 'cover',
+        entityId: 'cover.shades',
+        label: 'Shades',
+        icon: 'mdi:blinds',
+        col: 0,
+        row: 1,
+        colSpan: 2,
+        rowSpan: 1,
+        options: { supportsPosition: true },
+      },
+      {
+        id: 't-cover-stateless',
+        type: 'cover',
+        entityId: 'cover.garage',
+        label: 'Garage',
+        icon: 'mdi:garage-variant',
+        col: 2,
+        row: 1,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { supportsPosition: false },
+      },
+      {
+        id: 't-scene',
+        type: 'action',
+        entityId: 'scene.movie_night',
+        label: 'Movie',
+        icon: 'mdi:palette-outline',
+        col: 3,
+        row: 1,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 't-script',
+        type: 'action',
+        entityId: 'script.goodnight',
+        label: 'Goodnight',
+        icon: 'mdi:script-text-outline',
+        col: 0,
+        row: 2,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 't-unbound',
+        type: 'toggle',
+        label: 'Unbound Tile',
+        icon: 'mdi:toggle-switch-outline',
+        col: 1,
+        row: 2,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+
+    // Deduplicated entity subscription for light.porch (appears once as a text_sensor entity_id)
+    const porchSensorMatches = yaml.match(/entity_id: "light\.porch"\n\s+internal: true/g) ?? [];
+    expect(porchSensorMatches).toHaveLength(1);
+    expect(yaml).toContain('id: tile_t_toggle_a');
+    expect(yaml).toContain('id: tile_t_toggle_b');
+
+    // Home Assistant actions
+    expect(yaml).toContain('action: homeassistant.toggle');
+    expect(yaml).toContain('action: light.turn_on');
+    expect(yaml).toContain("brightness_pct: !lambda 'return std::to_string((int) roundf(x));'");
+    expect(yaml).toContain('action: cover.open_cover');
+    expect(yaml).toContain('action: cover.stop_cover');
+    expect(yaml).toContain('action: cover.close_cover');
+    expect(yaml).toContain('action: cover.set_cover_position');
+    expect(yaml).toContain("position: !lambda 'return std::to_string((int) roundf(x));'");
+    expect(yaml).toContain('action: scene.turn_on');
+    expect(yaml).toContain('action: script.turn_on');
+
+    // Two-way attribute sensors & unavailable handling
+    expect(yaml).toContain('attribute: brightness');
+    expect(yaml).toContain('attribute: current_position');
+    expect(yaml).toContain('std::isfinite(x)');
+    expect(yaml).toContain('x == "unavailable" || x == "unknown"');
+    expect(yaml).toContain('std::string("Unavailable")');
+    expect(yaml).toContain('std::string("N/A")');
+
+    // Unbound tile does not emit an empty entity_id subscription
+    expect(yaml).not.toContain('entity_id: ""');
   });
 });

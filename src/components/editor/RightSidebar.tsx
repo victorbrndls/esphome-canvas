@@ -672,7 +672,7 @@ export function RightSidebar({
               <div>
                 <h3 className="text-xs font-semibold text-zinc-200">panel.yaml</h3>
                 <p className="text-[11px] text-zinc-400">
-                  Read-only live preview · Full LVGL export TODO
+                  Read-only live preview · Compilable ESPHome + LVGL
                 </p>
               </div>
               <button
