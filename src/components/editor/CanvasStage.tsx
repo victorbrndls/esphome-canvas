@@ -1,4 +1,4 @@
-import { DragEvent, useMemo, useState } from 'react';
+import { DragEvent, useMemo, useRef, useState } from 'react';
 import {
   mdiAlertCircleOutline,
   mdiChip,
@@ -28,7 +28,7 @@ import {
 import { MdiIcon } from '../MdiIcon';
 import { DimmerModal } from './DimmerModal';
 import { TileCard } from './TileCard';
-import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
+import { CanvasDragItem, DRAG_MIME_TYPE, isCanvasDragItem } from './dragTypes';
 
 interface CanvasStageProps {
   project: CanvasProject;
@@ -54,14 +54,44 @@ interface DropPreview {
 
 function parseDragData(event: DragEvent): CanvasDragItem | null {
   try {
-    const raw = event.dataTransfer.getData(DRAG_MIME_TYPE);
+    const raw =
+      event.dataTransfer.getData(DRAG_MIME_TYPE) || event.dataTransfer.getData('text/plain');
     if (!raw) {
       return null;
     }
-    return JSON.parse(raw) as CanvasDragItem;
+    const parsed: unknown = JSON.parse(raw);
+    return isCanvasDragItem(parsed) ? parsed : null;
   } catch {
     return null;
   }
+}
+
+function resolveNearestTrackIndex(
+  coordPx: number,
+  offsets: number[],
+  sizes: number[]
+): number {
+  if (offsets.length === 0) {
+    return 0;
+  }
+
+  let bestIndex = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < offsets.length; i += 1) {
+    const start = offsets[i];
+    const end = start + (sizes[i] ?? 0);
+    const distance = coordPx < start ? start - coordPx : coordPx > end ? coordPx - end : 0;
+    if (distance === 0) {
+      return i;
+    }
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
+  }
+
+  return bestIndex;
 }
 
 export function CanvasStage({
@@ -83,6 +113,7 @@ export function CanvasStage({
   const board = getBoardPreset(project.boardId);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [uncontrolledMode, setUncontrolledMode] = useState<CanvasMode>('edit');
+  const gridSurfaceRef = useRef<HTMLDivElement | null>(null);
 
   const mode = controlledMode ?? uncontrolledMode;
   const setMode = (nextMode: CanvasMode) => {
@@ -200,33 +231,78 @@ export function CanvasStage({
     };
   };
 
-  const handleCellDragOver = (event: DragEvent, col: number, row: number) => {
+  const resolveGridCellFromDragEvent = (
+    event: DragEvent
+  ): { col: number; row: number } | null => {
+    const targetElement =
+      event.target instanceof Element
+        ? event.target
+        : (event.target as Node | null)?.parentElement ?? null;
+    const slotElement = targetElement?.closest?.('[data-grid-slot]') as HTMLElement | null;
+    const slotAttr = slotElement?.getAttribute('data-grid-slot');
+    if (slotAttr) {
+      const [colStr, rowStr] = slotAttr.split(',');
+      const col = Number.parseInt(colStr ?? '', 10);
+      const row = Number.parseInt(rowStr ?? '', 10);
+      if (!Number.isNaN(col) && !Number.isNaN(row)) {
+        return { col, row };
+      }
+    }
+
+    const gridEl = gridSurfaceRef.current;
+    if (!gridEl) {
+      return null;
+    }
+    const rect = gridEl.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? geometry.gridAreaWidth / rect.width : 1;
+    const scaleY = rect.height > 0 ? geometry.gridAreaHeight / rect.height : 1;
+    const relX = (event.clientX - rect.left) * scaleX;
+    const relY = (event.clientY - rect.top) * scaleY;
+
+    return {
+      col: resolveNearestTrackIndex(relX, geometry.colOffsets, geometry.colWidths),
+      row: resolveNearestTrackIndex(relY, geometry.rowOffsets, geometry.rowHeights),
+    };
+  };
+
+  const handleGridDragOver = (event: DragEvent) => {
     if (isSimulate) {
       return;
     }
+    const cell = resolveGridCellFromDragEvent(event);
+    if (!cell) {
+      return;
+    }
     event.preventDefault();
-    const preview = computeDragFootprint(activeDrag, { col, row });
-    event.dataTransfer.dropEffect = preview?.valid ? 'move' : 'none';
+    const preview = computeDragFootprint(activeDrag, cell);
+    if (preview && !preview.valid) {
+      event.dataTransfer.dropEffect = 'none';
+    } else if (activeDrag?.kind === 'canvas-tile') {
+      event.dataTransfer.dropEffect = 'move';
+    } else {
+      event.dataTransfer.dropEffect = 'copy';
+    }
     setDropPreview(preview);
   };
 
-  const handleCellDrop = (event: DragEvent, col: number, row: number) => {
+  const handleGridDrop = (event: DragEvent) => {
     if (isSimulate) {
       return;
     }
     event.preventDefault();
+    const cell = resolveGridCellFromDragEvent(event);
     const item = parseDragData(event) ?? activeDrag;
     setDropPreview(null);
     onEndDrag();
 
-    if (!item) {
+    if (!item || !cell) {
       return;
     }
 
     if (item.kind === 'canvas-tile') {
-      onMoveTile(item.tileId, col - item.grabOffsetCol, row - item.grabOffsetRow);
+      onMoveTile(item.tileId, cell.col - item.grabOffsetCol, cell.row - item.grabOffsetRow);
     } else {
-      onDropCatalogItem(item, { col, row });
+      onDropCatalogItem(item, cell);
     }
   };
 
@@ -460,6 +536,9 @@ export function CanvasStage({
 
           {/* Snap-to-Grid Canvas Surface (Exact Integer Pixel Tracks) */}
           <div
+            ref={gridSurfaceRef}
+            onDragOver={handleGridDragOver}
+            onDrop={handleGridDrop}
             className="relative grid min-h-0 flex-1"
             style={{
               padding: geometry.gridPad,
@@ -495,8 +574,6 @@ export function CanvasStage({
                             }),
                       }}
                       onClick={() => onSelectTile(null)}
-                      onDragOver={(event) => handleCellDragOver(event, col, row)}
-                      onDrop={(event) => handleCellDrop(event, col, row)}
                       className={`border border-dashed transition-colors ${highlightClass}`}
                     />
                   );

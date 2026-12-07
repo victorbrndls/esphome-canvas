@@ -3,7 +3,14 @@ import { Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useHaCatalog } from '../../hooks/useHaCatalog';
 import { HA_TOKEN_STORAGE_KEY, HA_URL_STORAGE_KEY } from '../../storage/haCredentialsStorage';
-import { CatalogSidebar } from './CatalogSidebar';
+import {
+  CatalogSidebar,
+  DEFAULT_LEFT_SIDEBAR_WIDTH,
+  LEFT_SIDEBAR_WIDTH_STORAGE_KEY,
+  MAX_LEFT_SIDEBAR_WIDTH,
+  MIN_LEFT_SIDEBAR_WIDTH,
+} from './CatalogSidebar';
+import { DRAG_MIME_TYPE } from './dragTypes';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -163,5 +170,145 @@ describe('CatalogSidebar live HA connection controls', () => {
     expect(container.textContent).toContain('Ceiling Light');
     expect(localStorage.getItem(HA_URL_STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem(HA_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('writes drag payload with copyMove effectAllowed when dragging an entity', async () => {
+    const onStartDrag = vi.fn();
+    function DragHarness() {
+      const haCatalog = useHaCatalog();
+      return (
+        <CatalogSidebar
+          haCatalog={haCatalog}
+          onStartDrag={onStartDrag}
+          onEndDrag={vi.fn()}
+          onQuickAddControl={vi.fn()}
+          onQuickAddEntity={vi.fn()}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<DragHarness />);
+    });
+
+    const entityCard = Array.from(container.querySelectorAll<HTMLElement>('[draggable="true"]')).find(
+      (el) => el.textContent?.includes('Ceiling Light')
+    );
+    expect(entityCard).toBeDefined();
+
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: 'uninitialized',
+      dropEffect: 'none',
+      setData: vi.fn((type: string, value: string) => {
+        store.set(type, value);
+      }),
+      getData: vi.fn((type: string) => store.get(type) ?? ''),
+    };
+
+    const dragStartEvent = new Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragStartEvent, 'dataTransfer', { value: dataTransfer });
+
+    await act(async () => {
+      entityCard!.dispatchEvent(dragStartEvent);
+    });
+
+    expect(dataTransfer.effectAllowed).toBe('copyMove');
+    expect(store.get(DRAG_MIME_TYPE)).toBe(
+      JSON.stringify({ kind: 'catalog-entity', entityId: 'light.living_room_ceiling' })
+    );
+    expect(store.get('text/plain')).toBe(
+      JSON.stringify({ kind: 'catalog-entity', entityId: 'light.living_room_ceiling' })
+    );
+    expect(onStartDrag).toHaveBeenCalledWith({
+      kind: 'catalog-entity',
+      entityId: 'light.living_room_ceiling',
+    });
+  });
+
+  it('supports resizing the left sidebar via pointer drag, keyboard, double-click reset, and persistence', async () => {
+    await act(async () => {
+      root.render(<SidebarHarness />);
+    });
+
+    const aside = container.querySelector('aside') as HTMLElement;
+    const separator = container.querySelector('[role="separator"]') as HTMLElement;
+    expect(aside.style.width).toBe(`${DEFAULT_LEFT_SIDEBAR_WIDTH}px`);
+    expect(separator.getAttribute('aria-valuenow')).toBe(String(DEFAULT_LEFT_SIDEBAR_WIDTH));
+
+    const createPointerEvent = (type: string, clientX: number) => {
+      const EventCtor = window.PointerEvent ?? window.MouseEvent;
+      const evt = new EventCtor(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+      return evt;
+    };
+
+    // Drag wider by +120px -> 440px
+    await act(async () => {
+      separator.dispatchEvent(createPointerEvent('pointerdown', 320));
+    });
+    await act(async () => {
+      window.dispatchEvent(createPointerEvent('pointermove', 440));
+    });
+    expect(aside.style.width).toBe('440px');
+    expect(localStorage.getItem(LEFT_SIDEBAR_WIDTH_STORAGE_KEY)).toBe('440');
+
+    // Clamp above MAX_LEFT_SIDEBAR_WIDTH
+    await act(async () => {
+      window.dispatchEvent(createPointerEvent('pointermove', 900));
+    });
+    expect(aside.style.width).toBe(`${MAX_LEFT_SIDEBAR_WIDTH}px`);
+
+    // Clamp below MIN_LEFT_SIDEBAR_WIDTH
+    await act(async () => {
+      window.dispatchEvent(createPointerEvent('pointermove', 50));
+      window.dispatchEvent(createPointerEvent('pointerup', 50));
+    });
+    expect(aside.style.width).toBe(`${MIN_LEFT_SIDEBAR_WIDTH}px`);
+
+    // Keyboard ArrowRight, Shift+ArrowLeft, End, Home
+    await act(async () => {
+      separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(aside.style.width).toBe(`${MIN_LEFT_SIDEBAR_WIDTH + 16}px`);
+    expect(separator.getAttribute('aria-valuenow')).toBe(String(MIN_LEFT_SIDEBAR_WIDTH + 16));
+
+    await act(async () => {
+      separator.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true })
+      );
+    });
+    expect(aside.style.width).toBe(`${MIN_LEFT_SIDEBAR_WIDTH}px`);
+
+    await act(async () => {
+      separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    });
+    expect(aside.style.width).toBe(`${MAX_LEFT_SIDEBAR_WIDTH}px`);
+
+    await act(async () => {
+      separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    });
+    expect(aside.style.width).toBe(`${MIN_LEFT_SIDEBAR_WIDTH}px`);
+
+    // Double-click resets to default width (320px)
+    await act(async () => {
+      separator.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(aside.style.width).toBe(`${DEFAULT_LEFT_SIDEBAR_WIDTH}px`);
+
+    // Persisted width is restored on remount
+    await act(async () => {
+      separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    expect(aside.style.width).toBe(`${DEFAULT_LEFT_SIDEBAR_WIDTH + 32}px`);
+
+    act(() => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<SidebarHarness />);
+    });
+    const remountedAside = container.querySelector('aside') as HTMLElement;
+    expect(remountedAside.style.width).toBe(`${DEFAULT_LEFT_SIDEBAR_WIDTH + 32}px`);
   });
 });

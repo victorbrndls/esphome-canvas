@@ -1,4 +1,14 @@
-import { DragEvent, FormEvent, useMemo, useState } from 'react';
+import {
+  DragEvent,
+  FormEvent,
+  KeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   mdiCheckCircleOutline,
   mdiClose,
@@ -29,6 +39,28 @@ import { resolveEntityTileBlueprint } from '../../utils/tileCatalog';
 import { HaConnectionErrorCard } from '../HaConnectionErrorCard';
 import { MdiIcon } from '../MdiIcon';
 import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
+
+export const LEFT_SIDEBAR_WIDTH_STORAGE_KEY = 'esphome-canvas:left-sidebar-width:v1';
+export const DEFAULT_LEFT_SIDEBAR_WIDTH = 320;
+export const MIN_LEFT_SIDEBAR_WIDTH = 240;
+export const MAX_LEFT_SIDEBAR_WIDTH = 600;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(MAX_LEFT_SIDEBAR_WIDTH, Math.max(MIN_LEFT_SIDEBAR_WIDTH, Math.round(width)));
+}
+
+function readInitialSidebarWidth(): number {
+  try {
+    const raw = localStorage.getItem(LEFT_SIDEBAR_WIDTH_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_LEFT_SIDEBAR_WIDTH;
+    }
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) ? clampSidebarWidth(parsed) : DEFAULT_LEFT_SIDEBAR_WIDTH;
+  } catch {
+    return DEFAULT_LEFT_SIDEBAR_WIDTH;
+  }
+}
 
 interface CatalogSidebarProps {
   haCatalog: HaCatalogState;
@@ -68,6 +100,81 @@ export function CatalogSidebar({
   const [urlDraft, setUrlDraft] = useState('');
   const [tokenDraft, setTokenDraft] = useState('');
   const [showToken, setShowToken] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(readInitialSidebarWidth);
+  const [isResizing, setIsResizing] = useState(false);
+  const resizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const updateSidebarWidth = useCallback((nextWidth: number) => {
+    const clamped = clampSidebarWidth(nextWidth);
+    setSidebarWidth(clamped);
+    try {
+      localStorage.setItem(LEFT_SIDEBAR_WIDTH_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage write errors in restricted browser contexts
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isResizing) {
+      return;
+    }
+
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const handlePointerMove = (event: globalThis.PointerEvent) => {
+      if (!resizeStartRef.current) {
+        return;
+      }
+      const deltaX = event.clientX - resizeStartRef.current.startX;
+      updateSidebarWidth(resizeStartRef.current.startWidth + deltaX);
+    };
+
+    const handlePointerEnd = () => {
+      resizeStartRef.current = null;
+      setIsResizing(false);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+    };
+  }, [isResizing, updateSidebarWidth]);
+
+  const handleResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    resizeStartRef.current = { startX: event.clientX, startWidth: sidebarWidth };
+    setIsResizing(true);
+  };
+
+  const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 32 : 16;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      updateSidebarWidth(sidebarWidth - step);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      updateSidebarWidth(sidebarWidth + step);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      updateSidebarWidth(MIN_LEFT_SIDEBAR_WIDTH);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      updateSidebarWidth(MAX_LEFT_SIDEBAR_WIDTH);
+    }
+  };
 
   const isConnecting = haCatalog.status === 'connecting';
   const isLive = haCatalog.mode === 'live';
@@ -123,13 +230,18 @@ export function CatalogSidebar({
   }, [haCatalog.entities, searchQuery, selectedDomain]);
 
   const handleDragStart = (event: DragEvent, item: CanvasDragItem) => {
-    event.dataTransfer.setData(DRAG_MIME_TYPE, JSON.stringify(item));
-    event.dataTransfer.effectAllowed = 'copy';
+    const payload = JSON.stringify(item);
+    event.dataTransfer.setData(DRAG_MIME_TYPE, payload);
+    event.dataTransfer.setData('text/plain', payload);
+    event.dataTransfer.effectAllowed = 'copyMove';
     onStartDrag(item);
   };
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/90">
+    <aside
+      style={{ width: sidebarWidth }}
+      className="relative flex shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/90"
+    >
       {/* Panel Controls Section */}
       <div className="border-b border-zinc-800/80 p-4">
         <div className="flex items-center justify-between">
@@ -153,7 +265,7 @@ export function CatalogSidebar({
                 draggable
                 onDragStart={(event) => handleDragStart(event, dragItem)}
                 onDragEnd={onEndDrag}
-                className="group flex cursor-grab items-center justify-between gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 transition hover:border-amber-500/40 hover:bg-zinc-900 active:cursor-grabbing"
+                className="group flex cursor-grab select-none items-center justify-between gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 transition hover:border-amber-500/40 hover:bg-zinc-900 active:cursor-grabbing"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
@@ -190,12 +302,12 @@ export function CatalogSidebar({
             Entities
           </h2>
           {isLive ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Live HA ({haCatalog.entities.length})
             </span>
           ) : (
-            <span className="rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+            <span className="shrink-0 rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
               Mock HA Catalog
             </span>
           )}
@@ -458,7 +570,7 @@ export function CatalogSidebar({
                   draggable
                   onDragStart={(event) => handleDragStart(event, dragItem)}
                   onDragEnd={onEndDrag}
-                  className="group flex cursor-grab items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 px-3 py-2.5 transition hover:border-zinc-700 hover:bg-zinc-900 active:cursor-grabbing"
+                  className="group flex cursor-grab select-none items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 px-3 py-2.5 transition hover:border-zinc-700 hover:bg-zinc-900 active:cursor-grabbing"
                 >
                   <div className="flex min-w-0 items-start gap-2.5">
                     <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 group-hover:text-amber-400">
@@ -476,7 +588,7 @@ export function CatalogSidebar({
                       <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
                         {entity.entityId}
                       </div>
-                      <div className="mt-1 text-[10px] text-zinc-400">
+                      <div className="mt-1 truncate text-[10px] text-zinc-400">
                         State: <span className="text-zinc-300">{formatEntityStatePreview(entity)}</span>
                       </div>
                     </div>
@@ -496,6 +608,30 @@ export function CatalogSidebar({
             })
           )}
         </div>
+      </div>
+
+      {/* Right-Edge Resize Handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize catalog sidebar"
+        aria-valuemin={MIN_LEFT_SIDEBAR_WIDTH}
+        aria-valuemax={MAX_LEFT_SIDEBAR_WIDTH}
+        aria-valuenow={sidebarWidth}
+        tabIndex={0}
+        title="Drag to resize · Double-click to reset"
+        onPointerDown={handleResizePointerDown}
+        onDoubleClick={() => updateSidebarWidth(DEFAULT_LEFT_SIDEBAR_WIDTH)}
+        onKeyDown={handleResizeKeyDown}
+        className="group absolute inset-y-0 -right-1 z-20 flex w-2 cursor-col-resize touch-none items-stretch justify-center outline-none"
+      >
+        <div
+          className={`w-0.5 transition-colors ${
+            isResizing
+              ? 'bg-amber-400'
+              : 'bg-transparent group-hover:bg-amber-500/70 group-focus-visible:bg-amber-400'
+          }`}
+        />
       </div>
     </aside>
   );
