@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createSampleRoomProject } from '../data/sampleProjects';
+import { createNewProject, validateProjectData } from '../types/project';
+import {
+  STORAGE_KEY,
+  deleteProject,
+  duplicateProject,
+  importProjectFromJsonText,
+  listProjects,
+  saveProject,
+  serializeProjectToJson,
+} from './projectStorage';
+
+describe('projectStorage & schema validation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('saves, lists, duplicates, and deletes projects in localStorage', () => {
+    const first = createNewProject({ name: 'Kitchen Panel' });
+    const savedFirst = saveProject(first);
+
+    expect(listProjects()).toHaveLength(1);
+    expect(listProjects()[0].name).toBe('Kitchen Panel');
+
+    const copy = duplicateProject(savedFirst.id);
+    expect(copy).not.toBeNull();
+    expect(copy?.name).toBe('Kitchen Panel (Copy)');
+    expect(copy?.id).not.toBe(savedFirst.id);
+    expect(listProjects()).toHaveLength(2);
+
+    deleteProject(savedFirst.id);
+    const remaining = listProjects();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe(copy?.id);
+  });
+
+  it('exports to JSON and re-imports cleanly without overwriting existing IDs', () => {
+    const sample = saveProject(createSampleRoomProject());
+    const exportedJson = serializeProjectToJson(sample);
+
+    const imported = importProjectFromJsonText(exportedJson);
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.project.name).toBe('Living Room');
+      expect(imported.project.id).not.toBe(sample.id);
+      expect(imported.project.pages[0].tiles).toHaveLength(5);
+    }
+
+    expect(listProjects()).toHaveLength(2);
+  });
+
+  it('rejects malformed JSON and invalid schemas with clear errors', () => {
+    const badJson = importProjectFromJsonText('{not valid json');
+    expect(badJson.ok).toBe(false);
+    if (!badJson.ok) {
+      expect(badJson.error).toContain('valid JSON');
+    }
+
+    const wrongVersion = validateProjectData({
+      schemaVersion: 99,
+      name: 'Test',
+    });
+    expect(wrongVersion.ok).toBe(false);
+    if (!wrongVersion.ok) {
+      expect(wrongVersion.error).toContain('Unsupported schemaVersion');
+    }
+
+    const missingName = importProjectFromJsonText(
+      JSON.stringify({
+        schemaVersion: 1,
+        name: '   ',
+        boardId: 'guition-esp32-4848s040c-i',
+        grid: { cols: 4, rows: 4 },
+        showHeader: true,
+        initialTheme: 'dark',
+        pages: [{ id: 'p1', name: 'Main', tiles: [] }],
+      })
+    );
+    expect(missingName.ok).toBe(false);
+    if (!missingName.ok) {
+      expect(missingName.error).toContain('name');
+    }
+  });
+
+  it('strips any accidental Home Assistant credentials during import and serialization', () => {
+    const projectWithSecrets = {
+      ...createNewProject({ name: 'Hallway' }),
+      haUrl: 'http://homeassistant.local:8123',
+      haToken: 'super-secret-token',
+      HA_URL: 'http://192.168.1.10:8123',
+      HA_TOKEN: 'another-secret',
+    };
+
+    const imported = importProjectFromJsonText(JSON.stringify(projectWithSecrets));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      const record = imported.project as unknown as Record<string, unknown>;
+      expect(record.haUrl).toBeUndefined();
+      expect(record.haToken).toBeUndefined();
+      expect(record.HA_URL).toBeUndefined();
+      expect(record.HA_TOKEN).toBeUndefined();
+
+      const serialized = serializeProjectToJson(imported.project);
+      expect(serialized).not.toContain('super-secret-token');
+      expect(serialized).not.toContain('another-secret');
+      expect(serialized).not.toContain('haToken');
+    }
+  });
+
+  it('returns an empty array gracefully when localStorage contains corrupted data', () => {
+    localStorage.setItem(STORAGE_KEY, '{corrupt');
+    expect(listProjects()).toEqual([]);
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ notAnArray: true }));
+    expect(listProjects()).toEqual([]);
+  });
+});

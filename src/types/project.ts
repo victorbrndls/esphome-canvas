@@ -1,0 +1,265 @@
+export const SCHEMA_VERSION = 1 as const;
+
+export type ThemeMode = 'light' | 'dark';
+
+export type TileType =
+  | 'toggle'
+  | 'dimmer'
+  | 'cover'
+  | 'sensor'
+  | 'action'
+  | 'theme_toggle';
+
+export interface TileInstance {
+  id: string;
+  type: TileType;
+  entityId?: string;
+  label: string;
+  icon: string;
+  col: number;
+  row: number;
+  colSpan: 1 | 2;
+  rowSpan: 1 | 2;
+}
+
+export interface PanelPage {
+  id: string;
+  name: string;
+  tiles: TileInstance[];
+}
+
+export interface CanvasProject {
+  schemaVersion: typeof SCHEMA_VERSION;
+  id: string;
+  name: string;
+  boardId: string;
+  grid: {
+    cols: number;
+    rows: number;
+  };
+  showHeader: boolean;
+  initialTheme: ThemeMode;
+  pages: PanelPage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateNewProjectParams {
+  name: string;
+  boardId?: string;
+  cols?: number;
+  rows?: number;
+  showHeader?: boolean;
+  initialTheme?: ThemeMode;
+}
+
+export type ValidationResult<T> =
+  | { ok: true; project: T }
+  | { ok: false; error: string };
+
+const VALID_TILE_TYPES = new Set<TileType>([
+  'toggle',
+  'dimmer',
+  'cover',
+  'sensor',
+  'action',
+  'theme_toggle',
+]);
+
+export function generateId(prefix = 'proj'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  const random = Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now().toString(36)}-${random}`;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function clampGridCount(value: number, fallback: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > 12) {
+    return fallback;
+  }
+  return value;
+}
+
+export function createNewProject(params: CreateNewProjectParams): CanvasProject {
+  const now = new Date().toISOString();
+  const trimmedName = params.name.trim() || 'Untitled Panel';
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: generateId('proj'),
+    name: trimmedName,
+    boardId: params.boardId?.trim() || 'guition-esp32-4848s040c-i',
+    grid: {
+      cols: clampGridCount(params.cols ?? 4, 4),
+      rows: clampGridCount(params.rows ?? 4, 4),
+    },
+    showHeader: params.showHeader ?? true,
+    initialTheme: params.initialTheme === 'light' ? 'light' : 'dark',
+    pages: [
+      {
+        id: 'page-main',
+        name: 'Main',
+        tiles: [],
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function sanitizeTile(raw: unknown, index: number): TileInstance | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+
+  const type = raw.type;
+  if (typeof type !== 'string' || !VALID_TILE_TYPES.has(type as TileType)) {
+    return null;
+  }
+
+  const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : 'Tile';
+  const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim() : 'mdi:circle-outline';
+  const col = typeof raw.col === 'number' && Number.isInteger(raw.col) && raw.col >= 0 ? raw.col : 0;
+  const row = typeof raw.row === 'number' && Number.isInteger(raw.row) && raw.row >= 0 ? raw.row : 0;
+  const colSpan = raw.colSpan === 2 ? 2 : 1;
+  const rowSpan = raw.rowSpan === 2 ? 2 : 1;
+
+  const tile: TileInstance = {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `tile-${index + 1}`,
+    type: type as TileType,
+    label,
+    icon,
+    col,
+    row,
+    colSpan,
+    rowSpan,
+  };
+
+  if (typeof raw.entityId === 'string' && raw.entityId.trim()) {
+    tile.entityId = raw.entityId.trim();
+  }
+
+  return tile;
+}
+
+/**
+ * Validates raw parsed JSON into a clean CanvasProject.
+ * Reconstructs only allowlisted schema fields so accidental credentials
+ * (haUrl, haToken, HA_URL, HA_TOKEN, etc.) are permanently stripped.
+ */
+export function validateProjectData(raw: unknown): ValidationResult<CanvasProject> {
+  if (!isPlainRecord(raw)) {
+    return { ok: false, error: 'Project JSON must be an object.' };
+  }
+
+  if (raw.schemaVersion !== SCHEMA_VERSION) {
+    return {
+      ok: false,
+      error:
+        raw.schemaVersion === undefined
+          ? 'Missing required "schemaVersion" field (expected 1).'
+          : `Unsupported schemaVersion "${String(raw.schemaVersion)}" (expected 1).`,
+    };
+  }
+
+  if (typeof raw.name !== 'string' || !raw.name.trim()) {
+    return { ok: false, error: 'Project must include a non-empty "name".' };
+  }
+
+  if (typeof raw.boardId !== 'string' || !raw.boardId.trim()) {
+    return { ok: false, error: 'Project must include a valid "boardId".' };
+  }
+
+  if (!isPlainRecord(raw.grid)) {
+    return { ok: false, error: 'Project must include a "grid" object with cols and rows.' };
+  }
+
+  const cols = raw.grid.cols;
+  const rows = raw.grid.rows;
+  if (
+    typeof cols !== 'number' ||
+    !Number.isInteger(cols) ||
+    cols < 1 ||
+    cols > 12 ||
+    typeof rows !== 'number' ||
+    !Number.isInteger(rows) ||
+    rows < 1 ||
+    rows > 12
+  ) {
+    return { ok: false, error: 'Grid "cols" and "rows" must be integers between 1 and 12.' };
+  }
+
+  if (typeof raw.showHeader !== 'boolean') {
+    return { ok: false, error: 'Project must include a boolean "showHeader" field.' };
+  }
+
+  if (raw.initialTheme !== 'light' && raw.initialTheme !== 'dark') {
+    return { ok: false, error: 'Project "initialTheme" must be "light" or "dark".' };
+  }
+
+  if (!Array.isArray(raw.pages) || raw.pages.length === 0) {
+    return { ok: false, error: 'Project must include at least one page in "pages".' };
+  }
+
+  const cleanPages: PanelPage[] = [];
+  for (let i = 0; i < raw.pages.length; i += 1) {
+    const rawPage = raw.pages[i];
+    if (!isPlainRecord(rawPage) || !Array.isArray(rawPage.tiles)) {
+      return { ok: false, error: `Page at index ${i} must be an object with a "tiles" array.` };
+    }
+
+    const cleanTiles: TileInstance[] = [];
+    for (let t = 0; t < rawPage.tiles.length; t += 1) {
+      const sanitized = sanitizeTile(rawPage.tiles[t], t);
+      if (!sanitized) {
+        return {
+          ok: false,
+          error: `Invalid tile at page ${i + 1}, tile ${t + 1}.`,
+        };
+      }
+      cleanTiles.push(sanitized);
+    }
+
+    cleanPages.push({
+      id:
+        typeof rawPage.id === 'string' && rawPage.id.trim()
+          ? rawPage.id.trim()
+          : `page-${i + 1}`,
+      name:
+        typeof rawPage.name === 'string' && rawPage.name.trim()
+          ? rawPage.name.trim()
+          : `Page ${i + 1}`,
+      tiles: cleanTiles,
+    });
+  }
+
+  const now = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
+      ? raw.createdAt
+      : now;
+  const updatedAt =
+    typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+      ? raw.updatedAt
+      : createdAt;
+
+  const project: CanvasProject = {
+    schemaVersion: SCHEMA_VERSION,
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('proj'),
+    name: raw.name.trim(),
+    boardId: raw.boardId.trim(),
+    grid: { cols, rows },
+    showHeader: raw.showHeader,
+    initialTheme: raw.initialTheme,
+    pages: cleanPages,
+    createdAt,
+    updatedAt,
+  };
+
+  return { ok: true, project };
+}
