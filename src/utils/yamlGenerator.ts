@@ -535,6 +535,8 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): s
     '                      y: 102',
     `                      width: ${innerWidth}`,
     `                      height: ${GEOMETRY_TOKENS.modalSliderHeightPx}`,
+    `                      ext_click_area: ${GEOMETRY_TOKENS.sliderExtClickModalPx}`,
+    '                      adv_hittest: false',
     '                      min_value: 0',
     '                      max_value: 100',
     '                      value: 75',
@@ -553,7 +555,7 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): s
     '                      on_value:',
     '                        - lvgl.label.update:',
     '                            id: dimmer_modal_pct_lbl',
-    '                            text: !lambda \'return std::to_string((int) roundf(x)) + "%";\'',
+    '                            text: !lambda \'int pct = (int) roundf(x); return pct > 0 ? (std::to_string(pct) + "%") : std::string("OFF");\'',
     '                      on_release:',
     '                        - if:',
     '                            condition:',
@@ -869,6 +871,8 @@ function buildTileWidgetLines(
       '                      y: -2',
       '                      width: 100%',
       `                      height: ${GEOMETRY_TOKENS.sliderTrackHeightDimmerPx}`,
+      `                      ext_click_area: ${GEOMETRY_TOKENS.sliderExtClickDimmerPx}`,
+      '                      adv_hittest: false',
       '                      min_value: 0',
       '                      max_value: 100',
       '                      value: 0',
@@ -892,7 +896,7 @@ function buildTileWidgetLines(
         '                      on_value:',
         '                        - lvgl.label.update:',
         `                            id: ${tw.badgeLblId}`,
-        '                            text: !lambda \'return std::to_string((int) roundf(x)) + "%";\''
+        '                            text: !lambda \'int pct = (int) roundf(x); return pct > 0 ? (std::to_string(pct) + "%") : std::string("OFF");\''
       );
     }
     if (entityId) {
@@ -976,6 +980,8 @@ function buildTileWidgetLines(
         `                      y: -${GEOMETRY_TOKENS.coverButtonHeightPx + 8}`,
         '                      width: 100%',
         `                      height: ${GEOMETRY_TOKENS.sliderTrackHeightCoverPx}`,
+        `                      ext_click_area: ${GEOMETRY_TOKENS.sliderExtClickCoverPx}`,
+        '                      adv_hittest: false',
         '                      min_value: 0',
         '                      max_value: 100',
         '                      value: 65',
@@ -1797,9 +1803,11 @@ export function generatePanelYaml(project: CanvasProject): string {
     'i2c:',
     '  - id: touch_i2c',
     '    sda: GPIO19',
-    '    scl: GPIO45',
+    '    scl:',
+    '      number: GPIO45',
+    '      ignore_strapping_warning: true',
     '    scan: true',
-    '    frequency: 400kHz',
+    '    frequency: 100kHz',
     '',
     'display:',
     '  - platform: st7701s',
@@ -1840,7 +1848,20 @@ export function generatePanelYaml(project: CanvasProject): string {
     '  - platform: gt911',
     '    id: panel_touch',
     '    i2c_id: touch_i2c',
-    '    display: panel_display'
+    '    display: panel_display',
+    '    update_interval: 16ms',
+    '    calibration:',
+    '      x_min: 0',
+    `      x_max: ${geometry.screenWidth}`,
+    '      y_min: 0',
+    `      y_max: ${geometry.screenHeight}`,
+    '    transform:',
+    '      swap_xy: false',
+    '      mirror_x: false',
+    '      mirror_y: false',
+    '    on_touch:',
+    '      - lambda: |-',
+    '          ESP_LOGI("touch", "x=%d y=%d (raw=%d, %d)", touch.x, touch.y, touch.x_raw, touch.y_raw);'
   );
 
   if (hasIdleSleep) {

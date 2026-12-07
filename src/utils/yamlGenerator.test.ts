@@ -174,7 +174,13 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('blue: [GPIO4, GPIO5, GPIO6, GPIO7, GPIO15]');
     expect(yaml).toContain('platform: gt911');
     expect(yaml).toContain('sda: GPIO19');
-    expect(yaml).toContain('scl: GPIO45');
+    expect(yaml).toContain('scl:\n      number: GPIO45\n      ignore_strapping_warning: true');
+    expect(yaml).toContain('frequency: 100kHz');
+    expect(yaml).not.toContain('frequency: 400kHz');
+    expect(yaml).toContain('update_interval: 16ms');
+    expect(yaml).toContain('calibration:\n      x_min: 0\n      x_max: 480\n      y_min: 0\n      y_max: 480');
+    expect(yaml).toContain('transform:\n      swap_xy: false\n      mirror_x: false\n      mirror_y: false');
+    expect(yaml).toContain('ESP_LOGI("touch", "x=%d y=%d (raw=%d, %d)", touch.x, touch.y, touch.x_raw, touch.y_raw);');
     expect(yaml).toContain('pin: GPIO38');
     expect(yaml).toContain('id: display_backlight');
 
@@ -242,6 +248,15 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('id: dimmer_modal_overlay');
     expect(yaml).toContain('long_press_time: 400ms');
     expect(yaml).toContain('lvgl.widget.show: dimmer_modal_backdrop');
+
+    // LVGL slider drag ergonomics & 0% OFF badge handling
+    expect(yaml).toContain('ext_click_area: 14');
+    expect(yaml).toContain('ext_click_area: 12');
+    expect(yaml).toContain('ext_click_area: 6');
+    expect(yaml).toContain('adv_hittest: false');
+    expect(yaml).toContain(
+      'int pct = (int) roundf(x); return pct > 0 ? (std::to_string(pct) + "%") : std::string("OFF");'
+    );
 
     // Credential stripping invariant
     expect(yaml).not.toContain('HA_TOKEN');
