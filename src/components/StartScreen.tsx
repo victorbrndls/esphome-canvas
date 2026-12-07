@@ -27,6 +27,7 @@ import {
   saveProject,
 } from '../storage/projectStorage';
 import { CanvasProject, createNewProject } from '../types/project';
+import { HaCatalogState } from '../hooks/useHaCatalog';
 import { MdiIcon } from './MdiIcon';
 import { NewProjectFormValues, NewProjectModal } from './NewProjectModal';
 
@@ -119,10 +120,11 @@ function ProjectThumbnail({ project }: { project: CanvasProject }) {
 }
 
 interface StartScreenProps {
+  haCatalog: HaCatalogState;
   onOpenProject: (project: CanvasProject) => void;
 }
 
-export function StartScreen({ onOpenProject }: StartScreenProps) {
+export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
   const [projects, setProjects] = useState<CanvasProject[]>(() => listProjects());
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
@@ -483,6 +485,7 @@ export function StartScreen({ onOpenProject }: StartScreenProps) {
 
       <NewProjectModal
         isOpen={isNewModalOpen}
+        haCatalog={haCatalog}
         onClose={() => setIsNewModalOpen(false)}
         onCreate={handleCreateProject}
       />

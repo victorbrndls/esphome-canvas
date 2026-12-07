@@ -14,6 +14,7 @@ import {
   findMockEntity,
 } from '../../data/mockEntities';
 import { downloadProjectAsJson } from '../../storage/projectStorage';
+import { HaCatalogState } from '../../hooks/useHaCatalog';
 import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
 import { canPlaceTile } from '../../utils/gridLayout';
 import {
@@ -30,11 +31,12 @@ import { CanvasDragItem } from './dragTypes';
 
 interface CanvasEditorProps {
   project: CanvasProject;
+  haCatalog: HaCatalogState;
   onProjectChange: (nextProject: CanvasProject) => void;
   onBack: () => void;
 }
 
-export function CanvasEditor({ project, onProjectChange, onBack }: CanvasEditorProps) {
+export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: CanvasEditorProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [previewTheme, setPreviewTheme] = useState<ThemeMode>(project.initialTheme);
   const [activeDrag, setActiveDrag] = useState<CanvasDragItem | null>(null);
@@ -130,7 +132,7 @@ export function CanvasEditor({ project, onProjectChange, onBack }: CanvasEditorP
         blueprint = resolvePanelControlBlueprint(control);
       }
     } else if (item.kind === 'catalog-entity') {
-      const entity = findMockEntity(item.entityId);
+      const entity = haCatalog.entitiesById.get(item.entityId) ?? findMockEntity(item.entityId);
       if (entity) {
         blueprint = resolveEntityTileBlueprint(entity);
       }
@@ -258,6 +260,7 @@ export function CanvasEditor({ project, onProjectChange, onBack }: CanvasEditorP
       {/* 3-Pane Editor Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CatalogSidebar
+          haCatalog={haCatalog}
           onStartDrag={setActiveDrag}
           onEndDrag={() => setActiveDrag(null)}
           onQuickAddControl={handleQuickAddControl}
@@ -267,6 +270,7 @@ export function CanvasEditor({ project, onProjectChange, onBack }: CanvasEditorP
         <CanvasStage
           project={project}
           tiles={tiles}
+          entitiesById={haCatalog.entitiesById}
           selectedTileId={selectedTileId}
           previewTheme={previewTheme}
           activeDrag={activeDrag}
@@ -281,6 +285,7 @@ export function CanvasEditor({ project, onProjectChange, onBack }: CanvasEditorP
         <RightSidebar
           project={project}
           tiles={tiles}
+          catalogEntities={haCatalog.entities}
           selectedTile={selectedTile}
           onSelectTile={setSelectedTileId}
           onUpdateTile={handleUpdateTile}

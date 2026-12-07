@@ -1,0 +1,463 @@
+import {
+  HA_ENTITY_DOMAINS,
+  HaCatalogEntity,
+  HaEntityDomain,
+} from '../data/mockEntities';
+import { validateHaBaseUrl } from '../storage/haCredentialsStorage';
+import { isDimmableLight } from '../utils/tileCatalog';
+
+export const HA_COVER_SUPPORT_SET_POSITION = 4;
+export const HA_LIGHT_LEGACY_SUPPORT_BRIGHTNESS = 1;
+
+const DEFAULT_FETCH_TIMEOUT_MS = 12000;
+
+export type HaErrorKind =
+  | 'invalid_url'
+  | 'missing_token'
+  | 'auth'
+  | 'cors_or_network'
+  | 'mixed_content'
+  | 'timeout'
+  | 'http_error'
+  | 'invalid_payload';
+
+export interface HaConnectionError {
+  kind: HaErrorKind;
+  title: string;
+  detail: string;
+  statusCode?: number;
+  corsOriginSnippet?: string;
+}
+
+export type FetchHaStatesResult =
+  | {
+      ok: true;
+      url: string;
+      entities: HaCatalogEntity[];
+      totalRawStates: number;
+    }
+  | {
+      ok: false;
+      error: HaConnectionError;
+    };
+
+export interface FetchHaStatesOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  pageOrigin?: string;
+  pageProtocol?: string;
+}
+
+const SUPPORTED_DOMAIN_SET = new Set<string>(HA_ENTITY_DOMAINS);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function resolveBrowserOrigin(explicitOrigin?: string): string {
+  const candidate =
+    explicitOrigin ??
+    (typeof window !== 'undefined' && window.location ? window.location.origin : undefined);
+
+  if (!candidate || candidate === 'null') {
+    return 'http://localhost:5173';
+  }
+  return candidate;
+}
+
+function resolveBrowserProtocol(explicitProtocol?: string): string | undefined {
+  if (explicitProtocol) {
+    return explicitProtocol;
+  }
+  if (typeof window !== 'undefined' && window.location) {
+    return window.location.protocol;
+  }
+  return undefined;
+}
+
+export function buildCorsYamlSnippet(origin?: string): string {
+  const resolvedOrigin = resolveBrowserOrigin(origin);
+  return `http:\n  cors_allowed_origins:\n    - ${resolvedOrigin}`;
+}
+
+function humanizeObjectId(objectId: string): string {
+  const words = objectId
+    .split(/[_-]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (words.length === 0) {
+    return objectId;
+  }
+
+  return words
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+function inferDefaultIcon(
+  domain: HaEntityDomain,
+  attrs: Record<string, unknown>,
+  isDimmerLight: boolean,
+  unitOfMeasurement?: string
+): string {
+  const deviceClass =
+    typeof attrs.device_class === 'string' ? attrs.device_class.trim().toLowerCase() : '';
+
+  switch (domain) {
+    case 'light':
+      return isDimmerLight ? 'mdi:brightness-6' : 'mdi:lightbulb';
+    case 'switch':
+      return deviceClass === 'outlet' ? 'mdi:power-plug-outline' : 'mdi:toggle-switch-outline';
+    case 'input_boolean':
+      return 'mdi:toggle-switch-outline';
+    case 'cover':
+      if (deviceClass === 'curtain') return 'mdi:curtains';
+      if (deviceClass === 'shutter') return 'mdi:window-shutter';
+      if (deviceClass === 'garage') return 'mdi:garage-variant';
+      if (deviceClass === 'door' || deviceClass === 'gate') return 'mdi:door-open';
+      return 'mdi:blinds';
+    case 'sensor': {
+      const normalizedUnit = unitOfMeasurement?.trim().toLowerCase() ?? '';
+      if (deviceClass === 'temperature' || normalizedUnit === '°c' || normalizedUnit === '°f') {
+        return 'mdi:thermometer';
+      }
+      if (deviceClass === 'humidity' || normalizedUnit === '%') {
+        return 'mdi:water-percent';
+      }
+      if (
+        deviceClass === 'power' ||
+        deviceClass === 'energy' ||
+        normalizedUnit === 'w' ||
+        normalizedUnit === 'kw' ||
+        normalizedUnit === 'kwh'
+      ) {
+        return 'mdi:flash-outline';
+      }
+      return 'mdi:circle-outline';
+    }
+    case 'scene':
+      return 'mdi:palette-outline';
+    case 'script':
+      return 'mdi:script-text-outline';
+  }
+}
+
+export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+
+  if (typeof raw.entity_id !== 'string') {
+    return null;
+  }
+
+  const entityId = raw.entity_id.trim();
+  const dotIndex = entityId.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === entityId.length - 1) {
+    return null;
+  }
+
+  const rawDomain = entityId.slice(0, dotIndex).toLowerCase();
+  const objectId = entityId.slice(dotIndex + 1);
+  if (!SUPPORTED_DOMAIN_SET.has(rawDomain)) {
+    return null;
+  }
+
+  const domain = rawDomain as HaEntityDomain;
+  const attrs = isPlainRecord(raw.attributes) ? raw.attributes : {};
+  const state =
+    typeof raw.state === 'string' && raw.state.trim() ? raw.state.trim() : 'unknown';
+
+  const friendlyName =
+    typeof attrs.friendly_name === 'string' && attrs.friendly_name.trim()
+      ? attrs.friendly_name.trim()
+      : humanizeObjectId(objectId);
+
+  const normalizedAttrs: HaCatalogEntity['attributes'] = {};
+
+  if (domain === 'light') {
+    if (Array.isArray(attrs.supported_color_modes)) {
+      const colorModes = attrs.supported_color_modes
+        .filter((mode): mode is string => typeof mode === 'string' && mode.trim().length > 0)
+        .map((mode) => mode.trim().toLowerCase());
+      if (colorModes.length > 0) {
+        normalizedAttrs.supportedColorModes = colorModes;
+      }
+    } else if (
+      typeof attrs.supported_features === 'number' &&
+      Number.isFinite(attrs.supported_features) &&
+      (Math.trunc(attrs.supported_features) & HA_LIGHT_LEGACY_SUPPORT_BRIGHTNESS) !== 0
+    ) {
+      normalizedAttrs.supportedColorModes = ['brightness'];
+    }
+
+    if (typeof attrs.brightness === 'number' && Number.isFinite(attrs.brightness)) {
+      const clampedBrightness = Math.min(255, Math.max(0, attrs.brightness));
+      normalizedAttrs.brightnessPercent = Math.round((clampedBrightness / 255) * 100);
+    }
+  } else if (domain === 'cover') {
+    const hasCurrentPosition =
+      typeof attrs.current_position === 'number' && Number.isFinite(attrs.current_position);
+
+    if (typeof attrs.supported_features === 'number' && Number.isFinite(attrs.supported_features)) {
+      normalizedAttrs.supportsPosition =
+        (Math.trunc(attrs.supported_features) & HA_COVER_SUPPORT_SET_POSITION) !== 0;
+    } else {
+      normalizedAttrs.supportsPosition = hasCurrentPosition;
+    }
+
+    if (hasCurrentPosition) {
+      const clampedPosition = Math.min(100, Math.max(0, attrs.current_position as number));
+      normalizedAttrs.currentPosition = Math.round(clampedPosition);
+    }
+  } else if (domain === 'sensor') {
+    if (typeof attrs.unit_of_measurement === 'string' && attrs.unit_of_measurement.trim()) {
+      normalizedAttrs.unitOfMeasurement = attrs.unit_of_measurement.trim();
+    }
+  }
+
+  const explicitIcon =
+    typeof attrs.icon === 'string' && attrs.icon.trim() ? attrs.icon.trim() : undefined;
+
+  const tempEntityForDimmerCheck: HaCatalogEntity = {
+    entityId,
+    domain,
+    friendlyName,
+    icon: explicitIcon ?? '',
+    state,
+    attributes: normalizedAttrs,
+  };
+
+  const icon =
+    explicitIcon ??
+    inferDefaultIcon(
+      domain,
+      attrs,
+      domain === 'light' && isDimmableLight(tempEntityForDimmerCheck),
+      normalizedAttrs.unitOfMeasurement
+    );
+
+  return {
+    entityId,
+    domain,
+    friendlyName,
+    icon,
+    state,
+    attributes: normalizedAttrs,
+  };
+}
+
+export function normalizeHaStatesPayload(
+  payload: unknown
+): { entities: HaCatalogEntity[]; totalRawStates: number } | null {
+  if (!Array.isArray(payload)) {
+    return null;
+  }
+
+  const deduped = new Map<string, HaCatalogEntity>();
+  for (const item of payload) {
+    const normalized = normalizeHaState(item);
+    if (normalized) {
+      deduped.set(normalized.entityId, normalized);
+    }
+  }
+
+  const entities = Array.from(deduped.values()).sort(
+    (a, b) =>
+      a.friendlyName.localeCompare(b.friendlyName, undefined, { sensitivity: 'base' }) ||
+      a.entityId.localeCompare(b.entityId)
+  );
+
+  return {
+    entities,
+    totalRawStates: payload.length,
+  };
+}
+
+export async function fetchHaStates(
+  rawUrl: string,
+  rawToken: string,
+  options: FetchHaStatesOptions = {}
+): Promise<FetchHaStatesResult> {
+  const urlValidation = validateHaBaseUrl(rawUrl);
+  if (!urlValidation.ok) {
+    return {
+      ok: false,
+      error: {
+        kind: 'invalid_url',
+        title: 'Invalid Home Assistant URL',
+        detail: urlValidation.error,
+      },
+    };
+  }
+
+  const trimmedToken = rawToken.trim();
+  if (!trimmedToken) {
+    return {
+      ok: false,
+      error: {
+        kind: 'missing_token',
+        title: 'Access token required',
+        detail:
+          'Enter a Home Assistant Long-Lived Access Token from Profile → Security → Long-lived access tokens.',
+      },
+    };
+  }
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
+  const normalizedUrl = urlValidation.url;
+  const endpoint = `${normalizedUrl}/api/states`;
+
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timeoutHandle =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${trimmedToken}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        error: {
+          kind: 'auth',
+          statusCode: response.status,
+          title: `Authentication failed (HTTP ${response.status})`,
+          detail:
+            'Home Assistant rejected the Bearer token. Create or copy a valid Long-Lived Access Token from your Home Assistant Profile → Security → Long-lived access tokens.',
+        },
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: {
+          kind: 'http_error',
+          statusCode: response.status,
+          title: `Home Assistant returned HTTP ${response.status}`,
+          detail: `GET /api/states responded with status ${response.status}${response.statusText ? ` (${response.statusText})` : ''}. Verify that your URL points to the Home Assistant web interface.`,
+        },
+      };
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      return {
+        ok: false,
+        error: {
+          kind: 'invalid_payload',
+          title: 'Unexpected response from Home Assistant',
+          detail:
+            'The server did not return valid JSON from /api/states. Make sure the URL points directly to Home Assistant rather than an HTML login proxy.',
+        },
+      };
+    }
+
+    const normalized = normalizeHaStatesPayload(payload);
+    if (!normalized) {
+      return {
+        ok: false,
+        error: {
+          kind: 'invalid_payload',
+          title: 'Unexpected /api/states format',
+          detail: 'Expected a JSON array of Home Assistant state objects from /api/states.',
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      url: normalizedUrl,
+      entities: normalized.entities,
+      totalRawStates: normalized.totalRawStates,
+    };
+  } catch (err) {
+    if (timedOut) {
+      return {
+        ok: false,
+        error: {
+          kind: 'timeout',
+          title: 'Connection timed out',
+          detail:
+            'Home Assistant did not respond in time. Confirm the instance is online and reachable from this browser.',
+        },
+      };
+    }
+
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return {
+        ok: false,
+        error: {
+          kind: 'timeout',
+          title: 'Connection cancelled',
+          detail: 'The request to Home Assistant was cancelled before completing.',
+        },
+      };
+    }
+
+    const pageProtocol = resolveBrowserProtocol(options.pageProtocol);
+    const corsSnippet = buildCorsYamlSnippet(options.pageOrigin);
+
+    if (pageProtocol === 'https:' && normalizedUrl.startsWith('http://')) {
+      return {
+        ok: false,
+        error: {
+          kind: 'mixed_content',
+          title: 'Blocked by HTTPS mixed-content policy',
+          detail:
+            'This editor is running over HTTPS, so browsers block requests to an http:// Home Assistant URL. Use an https:// Home Assistant URL (such as Nabu Casa or a reverse proxy) or open the editor over HTTP, and allow this origin under http.cors_allowed_origins.',
+          corsOriginSnippet: corsSnippet,
+        },
+      };
+    }
+
+    return {
+      ok: false,
+      error: {
+        kind: 'cors_or_network',
+        title: 'Could not reach Home Assistant (CORS or network error)',
+        detail:
+          'The browser could not complete GET /api/states. Confirm Home Assistant is reachable and add this editor origin to http.cors_allowed_origins in Home Assistant configuration.yaml, then restart Home Assistant.',
+        corsOriginSnippet: corsSnippet,
+      },
+    };
+  } finally {
+    if (timeoutHandle !== undefined) {
+      clearTimeout(timeoutHandle);
+    }
+    if (options.signal) {
+      options.signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}

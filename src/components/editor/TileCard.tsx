@@ -1,12 +1,13 @@
 import { DragEvent } from 'react';
 import { mdiWeatherNight, mdiWhiteBalanceSunny } from '@mdi/js';
 import { resolveMdiPath } from '../../data/mdiIcons';
-import { findMockEntity } from '../../data/mockEntities';
+import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
 import { ThemeMode, TileInstance } from '../../types/project';
 import { MdiIcon } from '../MdiIcon';
 
 interface TileCardProps {
   tile: TileInstance;
+  entity?: HaCatalogEntity;
   panelTheme: ThemeMode;
   isSelected: boolean;
   onSelect: (tileId: string) => void;
@@ -21,6 +22,7 @@ interface TileCardProps {
 
 export function TileCard({
   tile,
+  entity,
   panelTheme,
   isSelected,
   onSelect,
@@ -28,13 +30,13 @@ export function TileCard({
   onDragEndTile,
 }: TileCardProps) {
   const isDark = panelTheme === 'dark';
-  const mockEntity = findMockEntity(tile.entityId);
+  const resolvedEntity = entity ?? findMockEntity(tile.entityId);
   const isCompact = tile.colSpan === 1 && tile.rowSpan === 1;
   const isLarge = tile.colSpan === 2 && tile.rowSpan === 2;
 
   const isActive =
     tile.type === 'dimmer' ||
-    (tile.type === 'toggle' && mockEntity?.state !== 'off') ||
+    (tile.type === 'toggle' && (resolvedEntity ? resolvedEntity.state === 'on' : true)) ||
     tile.type === 'theme_toggle';
 
   const iconPath =
@@ -74,7 +76,7 @@ export function TileCard({
 
   const renderTileBody = () => {
     if (tile.type === 'dimmer') {
-      const brightness = mockEntity?.attributes.brightnessPercent ?? 75;
+      const brightness = resolvedEntity?.attributes.brightnessPercent ?? 75;
       // Compact 1x1 uses tap-toggle + hold-dimmer modal; 2x1 / 2x2 shows inline slider.
       // TODO: interactive tap toggle, long-press dimmer modal, and slider drag simulation.
       if (isCompact) {
@@ -142,7 +144,7 @@ export function TileCard({
 
     if (tile.type === 'cover') {
       const supportsPosition = Boolean(tile.options?.supportsPosition);
-      const position = mockEntity?.attributes.currentPosition ?? 65;
+      const position = resolvedEntity?.attributes.currentPosition ?? 65;
       // TODO: interactive open/stop/close and cover slider simulation.
       return (
         <>
@@ -198,8 +200,8 @@ export function TileCard({
     }
 
     if (tile.type === 'sensor') {
-      const value = mockEntity?.state ?? '22.4';
-      const unit = tile.options?.unit ?? mockEntity?.attributes.unitOfMeasurement ?? '';
+      const value = resolvedEntity?.state ?? '22.4';
+      const unit = tile.options?.unit ?? resolvedEntity?.attributes.unitOfMeasurement ?? '';
       return (
         <>
           <div className="flex items-center justify-between gap-1">
@@ -280,7 +282,7 @@ export function TileCard({
     }
 
     // Default: toggle
-    const isOn = mockEntity?.state !== 'off';
+    const isOn = resolvedEntity ? resolvedEntity.state === 'on' : true;
     return (
       <>
         <div className="flex items-start justify-between gap-1">

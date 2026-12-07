@@ -10,7 +10,7 @@ import {
   mdiWhiteBalanceSunny,
 } from '@mdi/js';
 import { CURATED_MDI_ICONS, resolveMdiPath } from '../../data/mdiIcons';
-import { MOCK_HA_ENTITIES } from '../../data/mockEntities';
+import { HaCatalogEntity, MOCK_HA_ENTITIES } from '../../data/mockEntities';
 import {
   CanvasProject,
   ThemeMode,
@@ -32,6 +32,7 @@ type RightTab = 'inspector' | 'yaml';
 interface RightSidebarProps {
   project: CanvasProject;
   tiles: TileInstance[];
+  catalogEntities?: HaCatalogEntity[];
   selectedTile: TileInstance | null;
   onSelectTile: (tileId: string | null) => void;
   onUpdateTile: (tileId: string, updater: (tile: TileInstance) => TileInstance) => void;
@@ -60,6 +61,7 @@ const TILE_TYPE_LABELS: Record<TileInstance['type'], string> = {
 export function RightSidebar({
   project,
   tiles,
+  catalogEntities = MOCK_HA_ENTITIES,
   selectedTile,
   onSelectTile,
   onUpdateTile,
@@ -164,7 +166,7 @@ export function RightSidebar({
                 className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
               />
               <datalist id="mock-ha-entities-datalist">
-                {MOCK_HA_ENTITIES.map((entity) => (
+                {catalogEntities.map((entity) => (
                   <option key={entity.entityId} value={entity.entityId}>
                     {entity.friendlyName}
                   </option>

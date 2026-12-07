@@ -1,9 +1,15 @@
-import { DragEvent, useMemo, useState } from 'react';
+import { DragEvent, FormEvent, useMemo, useState } from 'react';
 import {
+  mdiCheckCircleOutline,
   mdiClose,
+  mdiEyeOffOutline,
+  mdiEyeOutline,
+  mdiLinkOff,
   mdiLinkVariant,
   mdiMagnify,
+  mdiPencilOutline,
   mdiPlus,
+  mdiRefresh,
 } from '@mdi/js';
 import { resolveMdiPath } from '../../data/mdiIcons';
 import {
@@ -11,15 +17,21 @@ import {
   HA_ENTITY_DOMAINS,
   HaCatalogEntity,
   HaEntityDomain,
-  MOCK_HA_ENTITIES,
   PANEL_CONTROLS,
   PanelControlDefinition,
 } from '../../data/mockEntities';
+import { HaCatalogState } from '../../hooks/useHaCatalog';
+import {
+  formatHaHostDisplay,
+  readHaCredentials,
+} from '../../storage/haCredentialsStorage';
 import { resolveEntityTileBlueprint } from '../../utils/tileCatalog';
+import { HaConnectionErrorCard } from '../HaConnectionErrorCard';
 import { MdiIcon } from '../MdiIcon';
 import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
 
 interface CatalogSidebarProps {
+  haCatalog: HaCatalogState;
   onStartDrag: (item: CanvasDragItem) => void;
   onEndDrag: () => void;
   onQuickAddControl: (control: PanelControlDefinition) => void;
@@ -44,6 +56,7 @@ function formatEntityStatePreview(entity: HaCatalogEntity): string {
 }
 
 export function CatalogSidebar({
+  haCatalog,
   onStartDrag,
   onEndDrag,
   onQuickAddControl,
@@ -51,21 +64,51 @@ export function CatalogSidebar({
 }: CatalogSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<DomainFilter>('all');
+  const [showConnectForm, setShowConnectForm] = useState(false);
+  const [urlDraft, setUrlDraft] = useState('');
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [showToken, setShowToken] = useState(false);
+
+  const isConnecting = haCatalog.status === 'connecting';
+  const isLive = haCatalog.mode === 'live';
+
+  const openConnectForm = () => {
+    const saved = readHaCredentials();
+    setUrlDraft(haCatalog.haUrl ?? saved?.url ?? '');
+    setTokenDraft(saved?.token ?? '');
+    setShowToken(false);
+    setShowConnectForm(true);
+  };
+
+  const handleConnectSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const result = await haCatalog.connect(urlDraft, tokenDraft);
+    if (result.ok) {
+      setShowConnectForm(false);
+      setTokenDraft('');
+    }
+  };
+
+  const handleDisconnect = () => {
+    setShowConnectForm(false);
+    setTokenDraft('');
+    haCatalog.disconnect();
+  };
 
   const domainCounts = useMemo(() => {
     const counts = new Map<HaEntityDomain, number>();
     for (const domain of HA_ENTITY_DOMAINS) {
       counts.set(domain, 0);
     }
-    for (const entity of MOCK_HA_ENTITIES) {
+    for (const entity of haCatalog.entities) {
       counts.set(entity.domain, (counts.get(entity.domain) ?? 0) + 1);
     }
     return counts;
-  }, []);
+  }, [haCatalog.entities]);
 
   const filteredEntities = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
-    return MOCK_HA_ENTITIES.filter((entity) => {
+    return haCatalog.entities.filter((entity) => {
       if (selectedDomain !== 'all' && entity.domain !== selectedDomain) {
         return false;
       }
@@ -77,7 +120,7 @@ export function CatalogSidebar({
         entity.entityId.toLowerCase().includes(needle)
       );
     });
-  }, [searchQuery, selectedDomain]);
+  }, [haCatalog.entities, searchQuery, selectedDomain]);
 
   const handleDragStart = (event: DragEvent, item: CanvasDragItem) => {
     event.dataTransfer.setData(DRAG_MIME_TYPE, JSON.stringify(item));
@@ -142,24 +185,188 @@ export function CatalogSidebar({
 
       {/* Entities Section */}
       <div className="flex min-h-0 flex-1 flex-col p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             Entities
           </h2>
-          <span className="rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-            Mock HA Catalog
-          </span>
+          {isLive ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Live HA ({haCatalog.entities.length})
+            </span>
+          ) : (
+            <span className="rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+              Mock HA Catalog
+            </span>
+          )}
         </div>
 
-        {/* TODO banner for live HA REST connection */}
-        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 px-2.5 py-2 text-[11px] text-zinc-400">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <MdiIcon path={mdiLinkVariant} size={14} className="shrink-0 text-zinc-500" />
-            <span className="truncate">Live HA sync</span>
-          </div>
-          <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-            TODO
-          </span>
+        {/* Live HA Connection Bar / Inline Form */}
+        <div className="mt-2.5 space-y-2">
+          {showConnectForm ? (
+            <form
+              onSubmit={handleConnectSubmit}
+              className="space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-zinc-200">
+                  Connect Home Assistant
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowConnectForm(false)}
+                  aria-label="Close Home Assistant connection form"
+                  className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                >
+                  <MdiIcon path={mdiClose} size={14} />
+                </button>
+              </div>
+
+              <div>
+                <label htmlFor="sidebar-ha-url" className="block text-[10px] font-medium text-zinc-400">
+                  HA_URL
+                </label>
+                <input
+                  id="sidebar-ha-url"
+                  type="url"
+                  value={urlDraft}
+                  onChange={(event) => setUrlDraft(event.target.value)}
+                  placeholder="http://homeassistant.local:8123"
+                  className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-amber-500/70"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="sidebar-ha-token" className="block text-[10px] font-medium text-zinc-400">
+                  HA_TOKEN (Long-Lived Access Token)
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    id="sidebar-ha-token"
+                    type={showToken ? 'text' : 'password'}
+                    value={tokenDraft}
+                    onChange={(event) => setTokenDraft(event.target.value)}
+                    placeholder="Paste Bearer token..."
+                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pr-8 pl-2.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-amber-500/70"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowToken((prev) => !prev)}
+                    aria-label={showToken ? 'Hide token' : 'Show token'}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                  >
+                    <MdiIcon path={showToken ? mdiEyeOffOutline : mdiEyeOutline} size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowConnectForm(false)}
+                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isConnecting}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1 text-[11px] font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-50"
+                >
+                  <MdiIcon path={mdiLinkVariant} size={13} />
+                  {isConnecting ? 'Connecting...' : 'Connect'}
+                </button>
+              </div>
+            </form>
+          ) : isLive && haCatalog.haUrl ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-100">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <MdiIcon
+                  path={mdiCheckCircleOutline}
+                  size={14}
+                  className="shrink-0 text-emerald-400"
+                />
+                <span className="truncate font-mono text-[10px]" title={haCatalog.haUrl}>
+                  {formatHaHostDisplay(haCatalog.haUrl)}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isConnecting}
+                  onClick={() => void haCatalog.refresh()}
+                  title="Refresh live Home Assistant entities"
+                  aria-label="Refresh Home Assistant entities"
+                  className="rounded-md border border-emerald-500/30 bg-zinc-950/60 p-1 text-emerald-200 transition hover:bg-zinc-900 disabled:opacity-50"
+                >
+                  <MdiIcon
+                    path={mdiRefresh}
+                    size={13}
+                    className={isConnecting ? 'animate-spin' : undefined}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={openConnectForm}
+                  title="Edit Home Assistant credentials"
+                  aria-label="Edit Home Assistant credentials"
+                  className="rounded-md border border-zinc-700/80 bg-zinc-950/60 p-1 text-zinc-300 transition hover:bg-zinc-900 hover:text-zinc-100"
+                >
+                  <MdiIcon path={mdiPencilOutline} size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  title="Disconnect Home Assistant and clear browser credentials"
+                  aria-label="Disconnect Home Assistant"
+                  className="rounded-md border border-zinc-700/80 bg-zinc-950/60 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-200"
+                >
+                  Disconnect
+                </button>
+              </div>
+            </div>
+          ) : isConnecting ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-2.5 py-2 text-[11px] text-zinc-300">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <MdiIcon path={mdiRefresh} size={14} className="shrink-0 animate-spin text-amber-400" />
+                <span className="truncate">Connecting to Home Assistant...</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:text-zinc-100"
+              >
+                <MdiIcon path={mdiLinkOff} size={12} />
+                Disconnect
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 px-2.5 py-2 text-[11px] text-zinc-400">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <MdiIcon path={mdiLinkVariant} size={14} className="shrink-0 text-zinc-500" />
+                <span className="truncate">Offline mock catalog</span>
+              </div>
+              <button
+                type="button"
+                onClick={openConnectForm}
+                className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 transition hover:bg-amber-500 hover:text-zinc-950"
+              >
+                Connect HA
+              </button>
+            </div>
+          )}
+
+          {haCatalog.status === 'error' && haCatalog.error && (
+            <HaConnectionErrorCard
+              compact
+              error={haCatalog.error}
+              isRetrying={isConnecting}
+              onRetry={() => void haCatalog.refresh()}
+              onEdit={showConnectForm ? undefined : openConnectForm}
+              onDisconnect={handleDisconnect}
+            />
+          )}
         </div>
 
         {/* Search */}
@@ -200,7 +407,7 @@ export function CatalogSidebar({
                 : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
             }`}
           >
-            All ({MOCK_HA_ENTITIES.length})
+            All ({haCatalog.entities.length})
           </button>
           {HA_ENTITY_DOMAINS.map((domain) => {
             const isSelected = selectedDomain === domain;
@@ -226,9 +433,15 @@ export function CatalogSidebar({
         <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {filteredEntities.length === 0 ? (
             <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 px-4 py-8 text-center">
-              <p className="text-xs font-medium text-zinc-300">No matching entities</p>
+              <p className="text-xs font-medium text-zinc-300">
+                {isLive && haCatalog.entities.length === 0
+                  ? 'No supported entities found in Home Assistant'
+                  : 'No matching entities'}
+              </p>
               <p className="mt-1 text-[11px] text-zinc-500">
-                Try another keyword or clear the domain filter.
+                {isLive && haCatalog.entities.length === 0
+                  ? 'Supports light, switch, input_boolean, cover, sensor, scene, and script.'
+                  : 'Try another keyword or clear the domain filter.'}
               </p>
             </div>
           ) : (

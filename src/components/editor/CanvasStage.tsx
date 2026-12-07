@@ -1,7 +1,7 @@
 import { DragEvent, useState } from 'react';
 import { mdiChip, mdiWeatherNight, mdiWhiteBalanceSunny } from '@mdi/js';
 import { getBoardPreset } from '../../data/boards';
-import { findMockEntity, PANEL_CONTROLS } from '../../data/mockEntities';
+import { HaCatalogEntity, findMockEntity, PANEL_CONTROLS } from '../../data/mockEntities';
 import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
 import { GridRect, canPlaceTile } from '../../utils/gridLayout';
 import {
@@ -16,6 +16,7 @@ import { TileCard } from './TileCard';
 interface CanvasStageProps {
   project: CanvasProject;
   tiles: TileInstance[];
+  entitiesById: ReadonlyMap<string, HaCatalogEntity>;
   selectedTileId: string | null;
   previewTheme: ThemeMode;
   activeDrag: CanvasDragItem | null;
@@ -47,6 +48,7 @@ function parseDragData(event: DragEvent): CanvasDragItem | null {
 export function CanvasStage({
   project,
   tiles,
+  entitiesById,
   selectedTileId,
   previewTheme,
   activeDrag,
@@ -109,7 +111,7 @@ export function CanvasStage({
       };
     }
 
-    const entity = findMockEntity(dragItem.entityId);
+    const entity = entitiesById.get(dragItem.entityId) ?? findMockEntity(dragItem.entityId);
     if (!entity) {
       return null;
     }
@@ -310,6 +312,7 @@ export function CanvasStage({
               <TileCard
                 key={tile.id}
                 tile={tile}
+                entity={tile.entityId ? entitiesById.get(tile.entityId) : undefined}
                 panelTheme={previewTheme}
                 isSelected={tile.id === selectedTileId}
                 onSelect={onSelectTile}
