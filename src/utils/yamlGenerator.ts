@@ -1824,8 +1824,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     '  password: !secret wifi_password',
     '',
     'api:',
-    '  encryption:',
-    '    key: !secret api_encryption_key',
+    '  encryption: {}',
   ];
 
   if (project.showHeader) {
@@ -1845,7 +1844,6 @@ export function generatePanelYaml(project: CanvasProject): string {
     '',
     'ota:',
     '  - platform: esphome',
-    '    password: !secret ota_password',
     '    on_begin:',
     '      - light.turn_off:',
     '          id: display_backlight',
@@ -2138,8 +2136,6 @@ export function generatePanelYaml(project: CanvasProject): string {
       `            width: ${geometry.gridAreaWidth}`,
       `            height: ${geometry.gridAreaHeight}`,
       `            pad_all: ${geometry.gridPad}`,
-      `            pad_row: ${geometry.gridGap}`,
-      `            pad_column: ${geometry.gridGap}`,
       '            bg_opa: TRANSP',
       '            border_width: 0',
       '            radius: 0',
@@ -2147,6 +2143,8 @@ export function generatePanelYaml(project: CanvasProject): string {
       '            clickable: false',
       '            layout:',
       '              type: GRID',
+      `              pad_row: ${geometry.gridGap}`,
+      `              pad_column: ${geometry.gridGap}`,
       `              grid_columns: [${geometry.colWidths.join(', ')}]`,
       `              grid_rows: [${geometry.rowHeights.join(', ')}]`
     );

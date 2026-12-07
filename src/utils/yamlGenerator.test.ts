@@ -188,12 +188,13 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('pin: GPIO38');
     expect(yaml).toContain('id: display_backlight');
 
-    // !secret connectivity & modern OTA
+    // !secret Wi-Fi, out-of-the-box API encryption & modern OTA
     expect(yaml).toContain('ssid: !secret wifi_ssid');
     expect(yaml).toContain('password: !secret wifi_password');
-    expect(yaml).toContain('key: !secret api_encryption_key');
+    expect(yaml).toContain('encryption: {}');
     expect(yaml).toContain('platform: esphome');
-    expect(yaml).toContain('password: !secret ota_password');
+    expect(yaml).not.toContain('api_encryption_key');
+    expect(yaml).not.toContain('ota_password');
 
     // Idle sleep + tap-to-wake
     expect(yaml).toContain('timeout: 120s');
@@ -201,13 +202,12 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('lvgl.is_paused:');
     expect(yaml).toContain('lvgl.resume:');
 
-    // Exact shared pixel geometry
+    // Exact shared pixel geometry (pad_row/pad_column nested inside layout)
     expect(yaml).toContain('height: 36');
     expect(yaml).toContain('pad_all: 12');
-    expect(yaml).toContain('pad_row: 8');
-    expect(yaml).toContain('pad_column: 8');
-    expect(yaml).toContain('grid_columns: [108, 108, 108, 108]');
-    expect(yaml).toContain('grid_rows: [99, 99, 99, 99]');
+    expect(yaml).toContain(
+      '            layout:\n              type: GRID\n              pad_row: 8\n              pad_column: 8\n              grid_columns: [108, 108, 108, 108]\n              grid_rows: [99, 99, 99, 99]'
+    );
     expect(yaml).toContain('224x99px');
     expect(yaml).toContain('radius: 16');
 
