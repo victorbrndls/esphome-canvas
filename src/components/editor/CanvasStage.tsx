@@ -1,7 +1,23 @@
-import { DragEvent, useState } from 'react';
-import { mdiChip, mdiWeatherNight, mdiWhiteBalanceSunny } from '@mdi/js';
+import { DragEvent, useMemo, useState } from 'react';
+import {
+  mdiAlertCircleOutline,
+  mdiChip,
+  mdiCursorDefaultClickOutline,
+  mdiGestureTap,
+  mdiRefresh,
+  mdiWeatherNight,
+  mdiWhiteBalanceSunny,
+} from '@mdi/js';
 import { getBoardPreset } from '../../data/boards';
-import { HaCatalogEntity, findMockEntity, PANEL_CONTROLS } from '../../data/mockEntities';
+import { HaCatalogEntity, PANEL_CONTROLS, findMockEntity } from '../../data/mockEntities';
+import { CanvasMode, getSimBindingKey, usePanelSimulation } from '../../hooks/usePanelSimulation';
+import {
+  GEOMETRY_TOKENS,
+  INTER_FONT_TOKENS,
+  THEME_PALETTES,
+  computeCanvasGeometry,
+  fontTokenToCss,
+} from '../../tokens/designTokens';
 import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
 import { GridRect, canPlaceTile } from '../../utils/gridLayout';
 import {
@@ -10,8 +26,9 @@ import {
   resolvePanelControlBlueprint,
 } from '../../utils/tileCatalog';
 import { MdiIcon } from '../MdiIcon';
-import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
+import { DimmerModal } from './DimmerModal';
 import { TileCard } from './TileCard';
+import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
 
 interface CanvasStageProps {
   project: CanvasProject;
@@ -19,7 +36,9 @@ interface CanvasStageProps {
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
   selectedTileId: string | null;
   previewTheme: ThemeMode;
+  mode?: CanvasMode;
   activeDrag: CanvasDragItem | null;
+  onModeChange?: (mode: CanvasMode) => void;
   onPreviewThemeChange: (theme: ThemeMode) => void;
   onSelectTile: (tileId: string | null) => void;
   onStartDragTile: (dragItem: CanvasDragItem) => void;
@@ -51,7 +70,9 @@ export function CanvasStage({
   entitiesById,
   selectedTileId,
   previewTheme,
+  mode: controlledMode,
   activeDrag,
+  onModeChange,
   onPreviewThemeChange,
   onSelectTile,
   onStartDragTile,
@@ -61,14 +82,63 @@ export function CanvasStage({
 }: CanvasStageProps) {
   const board = getBoardPreset(project.boardId);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
+  const [uncontrolledMode, setUncontrolledMode] = useState<CanvasMode>('edit');
+
+  const mode = controlledMode ?? uncontrolledMode;
+  const setMode = (nextMode: CanvasMode) => {
+    setDropPreview(null);
+    if (controlledMode === undefined) {
+      setUncontrolledMode(nextMode);
+    }
+    onModeChange?.(nextMode);
+  };
 
   const isDark = previewTheme === 'dark';
+  const isSimulate = mode === 'simulate';
+  const palette = THEME_PALETTES[previewTheme];
+  const geometry = useMemo(
+    () => computeCanvasGeometry(board, project.grid, project.showHeader),
+    [board, project.grid, project.showHeader]
+  );
+
+  const simulation = usePanelSimulation({
+    tiles,
+    entitiesById,
+    onToggleTheme: () => onPreviewThemeChange(isDark ? 'light' : 'dark'),
+  });
+
+  const faultTargetOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{ key: string; label: string }> = [];
+    for (const tile of tiles) {
+      if (tile.type === 'theme_toggle') {
+        continue;
+      }
+      const key = getSimBindingKey(tile);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      options.push({ key, label: tile.label });
+    }
+    return options;
+  }, [tiles]);
+
+  const activeModalTile = isSimulate && simulation.activeDimmerModalTileId
+    ? tiles.find((tile) => tile.id === simulation.activeDimmerModalTileId) ?? null
+    : null;
+  const activeModalEntity = activeModalTile?.entityId
+    ? entitiesById.get(activeModalTile.entityId)
+    : undefined;
+  const activeModalSimState = activeModalTile
+    ? simulation.getTileSimState(activeModalTile, activeModalEntity)
+    : null;
 
   const computeDragFootprint = (
     dragItem: CanvasDragItem | null,
     cell: { col: number; row: number }
   ): DropPreview | null => {
-    if (!dragItem) {
+    if (!dragItem || isSimulate) {
       return null;
     }
 
@@ -131,6 +201,9 @@ export function CanvasStage({
   };
 
   const handleCellDragOver = (event: DragEvent, col: number, row: number) => {
+    if (isSimulate) {
+      return;
+    }
     event.preventDefault();
     const preview = computeDragFootprint(activeDrag, { col, row });
     event.dataTransfer.dropEffect = preview?.valid ? 'move' : 'none';
@@ -138,6 +211,9 @@ export function CanvasStage({
   };
 
   const handleCellDrop = (event: DragEvent, col: number, row: number) => {
+    if (isSimulate) {
+      return;
+    }
     event.preventDefault();
     const item = parseDragData(event) ?? activeDrag;
     setDropPreview(null);
@@ -160,6 +236,10 @@ export function CanvasStage({
     grabOffsetRow: number,
     event: DragEvent<HTMLDivElement>
   ) => {
+    if (isSimulate) {
+      event.preventDefault();
+      return;
+    }
     const dragItem: CanvasDragItem = {
       kind: 'canvas-tile',
       tileId: tile.id,
@@ -191,7 +271,7 @@ export function CanvasStage({
     >
       {/* Stage Sub-toolbar */}
       <div
-        className="mb-4 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2"
+        className="mb-3 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2 text-xs text-zinc-400">
@@ -204,34 +284,114 @@ export function CanvasStage({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1">
-          <span className="px-2 text-[11px] font-medium text-zinc-400">Preview:</span>
-          <button
-            type="button"
-            onClick={() => onPreviewThemeChange('dark')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-              isDark
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Edit / Simulate Mode Switcher */}
+          <div
+            role="group"
+            aria-label="Canvas interaction mode"
+            className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1"
           >
-            <MdiIcon path={mdiWeatherNight} size={13} />
-            Dark
-          </button>
-          <button
-            type="button"
-            onClick={() => onPreviewThemeChange('light')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-              !isDark
-                ? 'bg-zinc-100 text-zinc-900'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <MdiIcon path={mdiWhiteBalanceSunny} size={13} />
-            Light
-          </button>
+            <button
+              type="button"
+              aria-pressed={!isSimulate}
+              onClick={() => {
+                simulation.closeDimmerModal();
+                setMode('edit');
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                !isSimulate
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <MdiIcon path={mdiCursorDefaultClickOutline} size={13} />
+              Edit
+            </button>
+            <button
+              type="button"
+              aria-pressed={isSimulate}
+              onClick={() => setMode('simulate')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                isSimulate
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <MdiIcon path={mdiGestureTap} size={13} />
+              Simulate
+            </button>
+          </div>
+
+          {/* Theme Switcher */}
+          <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1">
+            <button
+              type="button"
+              onClick={() => onPreviewThemeChange('dark')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                isDark
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <MdiIcon path={mdiWeatherNight} size={13} />
+              Dark
+            </button>
+            <button
+              type="button"
+              onClick={() => onPreviewThemeChange('light')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                !isDark
+                  ? 'bg-zinc-100 text-zinc-900'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <MdiIcon path={mdiWhiteBalanceSunny} size={13} />
+              Light
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Simulation Controls Strip */}
+      {isSimulate && (
+        <div
+          className="mb-3 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-zinc-900/90 px-3 py-2 text-xs"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="flex items-center gap-2">
+            <MdiIcon path={mdiAlertCircleOutline} size={14} className="text-amber-400" />
+            <label htmlFor="sim-unavailable-select" className="text-[11px] font-medium text-zinc-300">
+              Unavailable Fault:
+            </label>
+            <select
+              id="sim-unavailable-select"
+              aria-label="Simulate unavailable fault"
+              value={simulation.faultSelectionValue}
+              onChange={(event) => simulation.setUnavailableFault(event.target.value)}
+              className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-amber-500/70"
+            >
+              <option value="none">None (All online)</option>
+              {faultTargetOptions.length > 0 && (
+                <option value="all">All entity tiles</option>
+              )}
+              {faultTargetOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={simulation.resetSimulation}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+          >
+            <MdiIcon path={mdiRefresh} size={13} />
+            Reset
+          </button>
+        </div>
+      )}
 
       {/* Hardware Bezel + Exact Board Viewport (480x480) */}
       <div
@@ -239,114 +399,194 @@ export function CanvasStage({
         onClick={(event) => event.stopPropagation()}
       >
         <div
-          style={{ width: board.width, height: board.height }}
+          style={{
+            width: geometry.screenWidth,
+            height: geometry.screenHeight,
+            borderRadius: GEOMETRY_TOKENS.screenRadiusPx,
+            backgroundColor: palette.screenBg,
+            borderColor: palette.screenBorder,
+            borderWidth: GEOMETRY_TOKENS.tileBorderWidthPx,
+            borderStyle: 'solid',
+            color: palette.textPrimary,
+          }}
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
               setDropPreview(null);
             }
           }}
-          className={`relative flex flex-col overflow-hidden rounded-2xl border transition-colors ${
-            isDark
-              ? 'border-zinc-800 bg-[#101216] text-zinc-100'
-              : 'border-zinc-300 bg-[#f3f4f6] text-zinc-900'
-          }`}
+          className="relative flex flex-col overflow-hidden transition-colors"
         >
           {/* Optional Slim Top Header */}
           {project.showHeader && (
             <header
-              onClick={() => onSelectTile(null)}
-              className={`flex h-9 shrink-0 items-center justify-between border-b px-4 text-xs ${
-                isDark
-                  ? 'border-zinc-800/80 bg-[#14171c] text-zinc-200'
-                  : 'border-zinc-200 bg-white/80 text-zinc-800'
-              }`}
+              onClick={() => {
+                if (!isSimulate) {
+                  onSelectTile(null);
+                }
+              }}
+              style={{
+                height: geometry.headerHeight,
+                paddingInline: GEOMETRY_TOKENS.headerPadXPx,
+                backgroundColor: palette.headerBg,
+                borderBottom: `${GEOMETRY_TOKENS.headerBorderBottomPx}px solid ${palette.headerBorder}`,
+                color: palette.headerText,
+              }}
+              className="flex shrink-0 items-center justify-between"
             >
-              <div className="flex items-center gap-2 font-semibold">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span className="truncate">{project.name}</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="shrink-0 rounded-full"
+                  style={{
+                    width: GEOMETRY_TOKENS.headerStatusDotPx,
+                    height: GEOMETRY_TOKENS.headerStatusDotPx,
+                    backgroundColor: palette.statusOnline,
+                  }}
+                />
+                <span className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}>
+                  {project.name}
+                </span>
               </div>
-              <span className={`font-mono text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              <span
+                className="font-mono"
+                style={{
+                  ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
+                  color: palette.headerMutedText,
+                }}
+              >
                 14:30
               </span>
             </header>
           )}
 
-          {/* Snap-to-Grid Canvas Surface */}
+          {/* Snap-to-Grid Canvas Surface (Exact Integer Pixel Tracks) */}
           <div
-            className="relative grid min-h-0 flex-1 gap-2.5 p-3"
+            className="relative grid min-h-0 flex-1"
             style={{
-              gridTemplateColumns: `repeat(${project.grid.cols}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${project.grid.rows}, minmax(0, 1fr))`,
+              padding: geometry.gridPad,
+              gap: geometry.gridGap,
+              gridTemplateColumns: geometry.colWidths.map((w) => `${w}px`).join(' '),
+              gridTemplateRows: geometry.rowHeights.map((h) => `${h}px`).join(' '),
             }}
           >
-            {/* Background Grid Drop Slots */}
-            {Array.from({ length: project.grid.rows }).map((_, row) =>
-              Array.from({ length: project.grid.cols }).map((__, col) => {
-                const highlighted = isCellInPreview(col, row);
-                const highlightClass = highlighted
-                  ? dropPreview?.valid
-                    ? 'border-emerald-500/80 bg-emerald-500/15'
-                    : 'border-rose-500/80 bg-rose-500/15'
-                  : isDark
-                    ? 'border-zinc-800/70 bg-zinc-900/35 hover:border-zinc-700'
-                    : 'border-zinc-300/80 bg-zinc-200/45 hover:border-zinc-400';
+            {/* Background Grid Drop Slots (Edit mode only) */}
+            {!isSimulate &&
+              Array.from({ length: project.grid.rows }).map((_, row) =>
+                Array.from({ length: project.grid.cols }).map((__, col) => {
+                  const highlighted = isCellInPreview(col, row);
+                  const highlightClass = highlighted
+                    ? dropPreview?.valid
+                      ? 'border-emerald-500/80 bg-emerald-500/15'
+                      : 'border-rose-500/80 bg-rose-500/15'
+                    : '';
 
-                return (
-                  <div
-                    key={`slot-${row}-${col}`}
-                    style={{
-                      gridColumn: `${col + 1} / span 1`,
-                      gridRow: `${row + 1} / span 1`,
-                    }}
-                    onClick={() => onSelectTile(null)}
-                    onDragOver={(event) => handleCellDragOver(event, col, row)}
-                    onDrop={(event) => handleCellDrop(event, col, row)}
-                    className={`rounded-2xl border border-dashed transition-colors ${highlightClass}`}
-                  />
-                );
-              })
-            )}
+                  return (
+                    <div
+                      key={`slot-${row}-${col}`}
+                      data-grid-slot={`${col},${row}`}
+                      style={{
+                        gridColumn: `${col + 1} / span 1`,
+                        gridRow: `${row + 1} / span 1`,
+                        borderRadius: GEOMETRY_TOKENS.tileRadiusPx,
+                        ...(highlighted
+                          ? {}
+                          : {
+                              backgroundColor: palette.emptySlotBg,
+                              borderColor: palette.emptySlotBorder,
+                            }),
+                      }}
+                      onClick={() => onSelectTile(null)}
+                      onDragOver={(event) => handleCellDragOver(event, col, row)}
+                      onDrop={(event) => handleCellDrop(event, col, row)}
+                      className={`border border-dashed transition-colors ${highlightClass}`}
+                    />
+                  );
+                })
+              )}
 
             {/* Placed Tiles */}
-            {tiles.map((tile) => (
-              <TileCard
-                key={tile.id}
-                tile={tile}
-                entity={tile.entityId ? entitiesById.get(tile.entityId) : undefined}
-                panelTheme={previewTheme}
-                isSelected={tile.id === selectedTileId}
-                onSelect={onSelectTile}
-                onDragStartTile={handleTileDragStart}
-                onDragEndTile={() => {
-                  setDropPreview(null);
-                  onEndDrag();
-                }}
-              />
-            ))}
+            {tiles.map((tile) => {
+              const entity = tile.entityId ? entitiesById.get(tile.entityId) : undefined;
+              const simState = simulation.getTileSimState(tile, entity);
+
+              return (
+                <TileCard
+                  key={tile.id}
+                  tile={tile}
+                  entity={entity}
+                  panelTheme={previewTheme}
+                  mode={mode}
+                  isSelected={tile.id === selectedTileId}
+                  simState={simState}
+                  onSelect={onSelectTile}
+                  onDragStartTile={handleTileDragStart}
+                  onDragEndTile={() => {
+                    setDropPreview(null);
+                    onEndDrag();
+                  }}
+                  onSimToggle={() => simulation.toggleTile(tile, entity)}
+                  onSimOpenDimmerModal={() => simulation.openDimmerModal(tile, entity)}
+                  onSimBrightnessChange={(value) => simulation.setBrightness(tile, entity, value)}
+                  onSimCoverPositionChange={(value) =>
+                    simulation.setCoverPosition(tile, entity, value)
+                  }
+                  onSimCoverCommand={(command) =>
+                    simulation.runCoverCommand(tile, entity, command)
+                  }
+                  onSimAction={() => simulation.runAction(tile, entity)}
+                />
+              );
+            })}
 
             {/* Empty State Hint */}
             {tiles.length === 0 && !activeDrag && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8 text-center">
                 <div
-                  className={`max-w-xs rounded-2xl border px-4 py-3 ${
-                    isDark
-                      ? 'border-zinc-800/90 bg-zinc-900/90 text-zinc-300'
-                      : 'border-zinc-300 bg-white/90 text-zinc-700'
-                  }`}
+                  className="max-w-xs border px-4 py-3"
+                  style={{
+                    borderRadius: GEOMETRY_TOKENS.tileRadiusPx,
+                    backgroundColor: palette.tileBg,
+                    borderColor: palette.tileBorder,
+                    color: palette.textPrimary,
+                  }}
                 >
-                  <p className="text-xs font-semibold">Drag entities or Panel Controls here</p>
-                  <p className="mt-1 text-[11px] opacity-75">
+                  <p style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}>
+                    Drag entities or Panel Controls here
+                  </p>
+                  <p
+                    className="mt-1"
+                    style={{
+                      ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
+                      color: palette.textMuted,
+                    }}
+                  >
                     Tiles snap to the {project.grid.cols}×{project.grid.rows} grid automatically.
                   </p>
                 </div>
               </div>
             )}
           </div>
+
+          {/* 1x1 Dimmer Long-Press Modal Overlay */}
+          {activeModalTile && activeModalSimState && (
+            <DimmerModal
+              tile={activeModalTile}
+              panelTheme={previewTheme}
+              isOn={activeModalSimState.isOn}
+              brightness={activeModalSimState.brightness}
+              onToggle={() => simulation.toggleTile(activeModalTile, activeModalEntity)}
+              onBrightnessChange={(value) =>
+                simulation.setBrightness(activeModalTile, activeModalEntity, value)
+              }
+              onClose={simulation.closeDimmerModal}
+            />
+          )}
         </div>
       </div>
 
       <p className="mt-3 text-[11px] text-zinc-500">
-        Click empty space to edit Project Settings · Drag tiles to reposition · Resize in Inspector
+        {isSimulate
+          ? 'Simulate mode: Tap to toggle · Hold 1×1 dimmers (400ms) for modal · Drag inline sliders'
+          : 'Click empty space to edit Project Settings · Drag tiles to reposition · Resize in Inspector'}
       </p>
     </main>
   );

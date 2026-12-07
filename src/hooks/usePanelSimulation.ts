@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { HaCatalogEntity, findMockEntity } from '../data/mockEntities';
+import { INTERACTION_TOKENS } from '../tokens/designTokens';
+import { TileInstance } from '../types/project';
+
+export type CanvasMode = 'edit' | 'simulate';
+export type CoverCommand = 'open' | 'stop' | 'close';
+
+export interface ResolvedTileSimState {
+  isOn: boolean;
+  brightness: number;
+  coverPosition: number;
+  coverCommand: CoverCommand | null;
+  sensorValue: string;
+  unavailable: boolean;
+  isActionFeedbackActive: boolean;
+}
+
+interface SimEntryOverride {
+  isOn?: boolean;
+  brightness?: number;
+  lastNonZeroBrightness?: number;
+  coverPosition?: number;
+  coverCommand?: CoverCommand | null;
+  actionFeedbackUntil?: number;
+}
+
+interface UsePanelSimulationOptions {
+  tiles: TileInstance[];
+  entitiesById: ReadonlyMap<string, HaCatalogEntity>;
+  onToggleTheme: () => void;
+}
+
+function clampPercent(value: number): number {
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+export function getSimBindingKey(tile: TileInstance): string {
+  if (tile.type === 'theme_toggle') {
+    return '__theme_toggle__';
+  }
+  const trimmedEntityId = tile.entityId?.trim();
+  return trimmedEntityId ? trimmedEntityId : `tile:${tile.id}`;
+}
+
+function resolveBaselineState(
+  tile: TileInstance,
+  entity?: HaCatalogEntity
+): Omit<ResolvedTileSimState, 'isActionFeedbackActive'> & { lastNonZeroBrightness: number } {
+  const resolvedEntity = entity ?? findMockEntity(tile.entityId);
+  const naturalUnavailable =
+    tile.type !== 'theme_toggle' &&
+    resolvedEntity !== undefined &&
+    (resolvedEntity.state === 'unavailable' || resolvedEntity.state === 'unknown');
+
+  const baseIsOn =
+    tile.type === 'theme_toggle'
+      ? true
+      : resolvedEntity
+        ? resolvedEntity.state === 'on'
+        : true;
+
+  const rawBrightness = resolvedEntity?.attributes.brightnessPercent;
+  const baseNonZeroBrightness =
+    typeof rawBrightness === 'number' && rawBrightness > 0 ? clampPercent(rawBrightness) : 75;
+  const baseBrightness = baseIsOn ? baseNonZeroBrightness : 0;
+
+  const rawPosition = resolvedEntity?.attributes.currentPosition;
+  const baseCoverPosition =
+    typeof rawPosition === 'number'
+      ? clampPercent(rawPosition)
+      : resolvedEntity?.state === 'closed'
+        ? 0
+        : 65;
+
+  return {
+    isOn: baseIsOn,
+    brightness: baseBrightness,
+    lastNonZeroBrightness: baseNonZeroBrightness,
+    coverPosition: baseCoverPosition,
+    coverCommand: null,
+    sensorValue: resolvedEntity?.state ?? '22.4',
+    unavailable: naturalUnavailable,
+  };
+}
+
+export function usePanelSimulation({
+  tiles,
+  entitiesById,
+  onToggleTheme,
+}: UsePanelSimulationOptions) {
+  const [overrides, setOverrides] = useState<Record<string, SimEntryOverride>>({});
+  const [unavailableKeys, setUnavailableKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [allUnavailable, setAllUnavailable] = useState(false);
+  const [activeDimmerModalTileId, setActiveDimmerModalTileId] = useState<string | null>(null);
+  const [, setActionTick] = useState(0);
+  const actionTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of actionTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+      actionTimersRef.current = [];
+    };
+  }, []);
+
+  // Close the dimmer modal if the underlying tile is deleted or resized out of 1x1
+  useEffect(() => {
+    if (!activeDimmerModalTileId) {
+      return;
+    }
+    const target = tiles.find((tile) => tile.id === activeDimmerModalTileId);
+    if (!target || target.type !== 'dimmer' || target.colSpan !== 1 || target.rowSpan !== 1) {
+      setActiveDimmerModalTileId(null);
+    }
+  }, [tiles, activeDimmerModalTileId]);
+
+  const getTileSimState = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity): ResolvedTileSimState => {
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const baseline = resolveBaselineState(tile, resolvedEntity);
+      const override = overrides[key];
+
+      const isFaultInjected =
+        tile.type !== 'theme_toggle' && (allUnavailable || unavailableKeys.has(key));
+      const unavailable = baseline.unavailable || isFaultInjected;
+
+      const isOn = override?.isOn ?? baseline.isOn;
+      const brightness = isOn ? (override?.brightness ?? baseline.brightness) : 0;
+      const coverPosition = override?.coverPosition ?? baseline.coverPosition;
+      const coverCommand =
+        override?.coverCommand !== undefined ? override.coverCommand : baseline.coverCommand;
+      const isActionFeedbackActive =
+        !unavailable &&
+        override?.actionFeedbackUntil !== undefined &&
+        override.actionFeedbackUntil > Date.now();
+
+      return {
+        isOn,
+        brightness,
+        coverPosition,
+        coverCommand,
+        sensorValue: unavailable ? '—' : baseline.sensorValue,
+        unavailable,
+        isActionFeedbackActive,
+      };
+    },
+    [allUnavailable, entitiesById, overrides, unavailableKeys]
+  );
+
+  const toggleTile = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+
+      if (tile.type === 'theme_toggle') {
+        onToggleTheme();
+        return;
+      }
+
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const baseline = resolveBaselineState(tile, resolvedEntity);
+
+      setOverrides((prev) => {
+        const current = prev[key];
+        const currentIsOn = current?.isOn ?? baseline.isOn;
+        const nextIsOn = !currentIsOn;
+        const rememberedBrightness =
+          current?.lastNonZeroBrightness ?? baseline.lastNonZeroBrightness;
+
+        if (tile.type === 'dimmer') {
+          return {
+            ...prev,
+            [key]: {
+              ...current,
+              isOn: nextIsOn,
+              brightness: nextIsOn ? (rememberedBrightness > 0 ? rememberedBrightness : 75) : 0,
+              lastNonZeroBrightness:
+                current?.brightness && current.brightness > 0
+                  ? current.brightness
+                  : rememberedBrightness,
+            },
+          };
+        }
+
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            isOn: nextIsOn,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState, onToggleTheme]
+  );
+
+  const setBrightness = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, nextBrightness: number) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const clamped = clampPercent(nextBrightness);
+
+      setOverrides((prev) => {
+        const current = prev[key];
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            isOn: clamped > 0,
+            brightness: clamped,
+            lastNonZeroBrightness:
+              clamped > 0
+                ? clamped
+                : (current?.lastNonZeroBrightness ??
+                  (state.brightness > 0 ? state.brightness : 75)),
+          },
+        };
+      });
+    },
+    [getTileSimState]
+  );
+
+  const setCoverPosition = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, nextPosition: number) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const clamped = clampPercent(nextPosition);
+
+      setOverrides((prev) => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          coverPosition: clamped,
+          coverCommand: null,
+        },
+      }));
+    },
+    [getTileSimState]
+  );
+
+  const runCoverCommand = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, command: CoverCommand) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+
+      setOverrides((prev) => {
+        const current = prev[key];
+        const nextPosition =
+          command === 'open'
+            ? 100
+            : command === 'close'
+              ? 0
+              : (current?.coverPosition ?? state.coverPosition);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            coverPosition: nextPosition,
+            coverCommand: command,
+          },
+        };
+      });
+    },
+    [getTileSimState]
+  );
+
+  const runAction = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const expiresAt = Date.now() + INTERACTION_TOKENS.actionFeedbackMs;
+
+      setOverrides((prev) => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          actionFeedbackUntil: expiresAt,
+        },
+      }));
+
+      const timerId = window.setTimeout(() => {
+        setActionTick((tick) => tick + 1);
+      }, INTERACTION_TOKENS.actionFeedbackMs + 20);
+      actionTimersRef.current.push(timerId);
+    },
+    [getTileSimState]
+  );
+
+  const openDimmerModal = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      setActiveDimmerModalTileId(tile.id);
+    },
+    [getTileSimState]
+  );
+
+  const closeDimmerModal = useCallback(() => {
+    setActiveDimmerModalTileId(null);
+  }, []);
+
+  const setUnavailableFault = useCallback((selection: string) => {
+    if (selection === 'none') {
+      setAllUnavailable(false);
+      setUnavailableKeys(new Set());
+      return;
+    }
+    if (selection === 'all') {
+      setAllUnavailable(true);
+      setUnavailableKeys(new Set());
+      setActiveDimmerModalTileId(null);
+      return;
+    }
+    setAllUnavailable(false);
+    setUnavailableKeys(new Set([selection]));
+    setActiveDimmerModalTileId(null);
+  }, []);
+
+  const faultSelectionValue = allUnavailable
+    ? 'all'
+    : unavailableKeys.size === 1
+      ? Array.from(unavailableKeys)[0]
+      : 'none';
+
+  const resetSimulation = useCallback(() => {
+    setOverrides({});
+    setUnavailableKeys(new Set());
+    setAllUnavailable(false);
+    setActiveDimmerModalTileId(null);
+  }, []);
+
+  return {
+    getTileSimState,
+    toggleTile,
+    setBrightness,
+    setCoverPosition,
+    runCoverCommand,
+    runAction,
+    activeDimmerModalTileId,
+    openDimmerModal,
+    closeDimmerModal,
+    faultSelectionValue,
+    setUnavailableFault,
+    resetSimulation,
+  };
+}

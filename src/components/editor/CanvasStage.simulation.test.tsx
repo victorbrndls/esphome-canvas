@@ -1,0 +1,398 @@
+import { act } from 'react';
+import { Root, createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HaCatalogEntity, MOCK_HA_ENTITIES } from '../../data/mockEntities';
+import { CanvasMode } from '../../hooks/usePanelSimulation';
+import { CanvasProject, ThemeMode, TileInstance, createNewProject } from '../../types/project';
+import { CanvasStage } from './CanvasStage';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function createPointerEvent(
+  type: string,
+  coords: { clientX?: number; clientY?: number } = {}
+): Event {
+  const EventCtor = window.PointerEvent ?? window.MouseEvent;
+  const event = new EventCtor(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: coords.clientX ?? 0,
+    clientY: coords.clientY ?? 0,
+  });
+  Object.defineProperty(event, 'pointerId', { value: 1, configurable: true });
+  return event;
+}
+
+function buildTestStageData(): {
+  project: CanvasProject;
+  entitiesById: Map<string, HaCatalogEntity>;
+} {
+  const project = createNewProject({
+    name: 'Test Panel',
+    deviceName: 'test-panel',
+    cols: 4,
+    rows: 4,
+    showHeader: true,
+    initialTheme: 'dark',
+  });
+
+  const tiles: TileInstance[] = [
+    {
+      id: 'tile-toggle',
+      type: 'toggle',
+      entityId: 'light.living_room_ceiling',
+      label: 'Ceiling Light',
+      icon: 'mdi:ceiling-light',
+      col: 0,
+      row: 0,
+      colSpan: 1,
+      rowSpan: 1,
+    },
+    {
+      id: 'tile-compact-dimmer',
+      type: 'dimmer',
+      entityId: 'light.kitchen_island',
+      label: 'Kitchen Spot',
+      icon: 'mdi:lightbulb',
+      col: 1,
+      row: 0,
+      colSpan: 1,
+      rowSpan: 1,
+    },
+    {
+      id: 'tile-wide-dimmer',
+      type: 'dimmer',
+      entityId: 'light.living_room_lamp',
+      label: 'Floor Lamp',
+      icon: 'mdi:floor-lamp',
+      col: 2,
+      row: 0,
+      colSpan: 2,
+      rowSpan: 1,
+    },
+    {
+      id: 'tile-cover',
+      type: 'cover',
+      entityId: 'cover.living_room_blinds',
+      label: 'Window Blinds',
+      icon: 'mdi:blinds',
+      col: 0,
+      row: 1,
+      colSpan: 2,
+      rowSpan: 1,
+      options: { supportsPosition: true },
+    },
+    {
+      id: 'tile-sensor',
+      type: 'sensor',
+      entityId: 'sensor.living_room_temperature',
+      label: 'Temperature',
+      icon: 'mdi:thermometer',
+      col: 2,
+      row: 1,
+      colSpan: 1,
+      rowSpan: 1,
+      options: { unit: '°C' },
+    },
+    {
+      id: 'tile-theme',
+      type: 'theme_toggle',
+      label: 'Theme',
+      icon: 'mdi:theme-light-dark',
+      col: 3,
+      row: 1,
+      colSpan: 1,
+      rowSpan: 1,
+    },
+  ];
+
+  project.pages[0].tiles = tiles;
+  const entitiesById = new Map(MOCK_HA_ENTITIES.map((e) => [e.entityId, e]));
+  return { project, entitiesById };
+}
+
+function StageHarness({ initialTheme = 'dark' }: { initialTheme?: ThemeMode }) {
+  const [{ project, entitiesById }] = [buildTestStageData()];
+  return (
+    <StatefulStage project={project} entitiesById={entitiesById} initialTheme={initialTheme} />
+  );
+}
+
+import { useState } from 'react';
+
+function StatefulStage({
+  project,
+  entitiesById,
+  initialTheme,
+}: {
+  project: CanvasProject;
+  entitiesById: Map<string, HaCatalogEntity>;
+  initialTheme: ThemeMode;
+}) {
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  const [mode, setMode] = useState<CanvasMode>('edit');
+  const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
+
+  return (
+    <CanvasStage
+      project={project}
+      tiles={project.pages[0].tiles}
+      entitiesById={entitiesById}
+      selectedTileId={selectedTileId}
+      previewTheme={theme}
+      mode={mode}
+      activeDrag={null}
+      onModeChange={setMode}
+      onPreviewThemeChange={setTheme}
+      onSelectTile={setSelectedTileId}
+      onStartDragTile={vi.fn()}
+      onEndDrag={vi.fn()}
+      onDropCatalogItem={vi.fn()}
+      onMoveTile={vi.fn()}
+    />
+  );
+}
+
+function findButton(container: HTMLElement, text: string): HTMLButtonElement {
+  const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+    b.textContent?.trim().includes(text)
+  );
+  if (!btn) {
+    throw new Error(`Button "${text}" not found`);
+  }
+  return btn;
+}
+
+function getTileEl(container: HTMLElement, tileId: string): HTMLElement {
+  const el = container.querySelector<HTMLElement>(`[data-tile-id="${tileId}"]`);
+  if (!el) {
+    throw new Error(`Tile "${tileId}" not found`);
+  }
+  return el;
+}
+
+describe('CanvasStage Edit / Simulate interactive parity', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('switches between Edit and Simulate modes, toggling drop slots and draggability', async () => {
+    await act(async () => {
+      root.render(<StageHarness />);
+    });
+
+    expect(container.querySelectorAll('[data-grid-slot]').length).toBe(16);
+    expect(getTileEl(container, 'tile-toggle').getAttribute('draggable')).toBe('true');
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    expect(container.querySelectorAll('[data-grid-slot]').length).toBe(0);
+    expect(getTileEl(container, 'tile-toggle').getAttribute('draggable')).toBe('false');
+  });
+
+  it('supports tap-to-toggle, pressed state, and 400ms long-press dimmer modal on 1x1 dimmers', async () => {
+    vi.useFakeTimers();
+
+    await act(async () => {
+      root.render(<StageHarness />);
+    });
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    const toggleEl = getTileEl(container, 'tile-toggle');
+    expect(toggleEl.textContent).toContain('On');
+
+    // Pressed feedback on pointerdown -> cleared on pointerup
+    await act(async () => {
+      toggleEl.dispatchEvent(createPointerEvent('pointerdown', { clientX: 20, clientY: 20 }));
+    });
+    expect(toggleEl.getAttribute('data-pressed')).toBe('true');
+
+    await act(async () => {
+      toggleEl.dispatchEvent(createPointerEvent('pointerup', { clientX: 20, clientY: 20 }));
+      toggleEl.click();
+    });
+    expect(toggleEl.getAttribute('data-pressed')).toBe('false');
+    expect(toggleEl.textContent).toContain('Off');
+
+    // 1x1 dimmer tap (<400ms) toggles On -> OFF
+    const compactDimmer = getTileEl(container, 'tile-compact-dimmer');
+    expect(compactDimmer.textContent).toContain('60%');
+
+    await act(async () => {
+      compactDimmer.dispatchEvent(createPointerEvent('pointerdown', { clientX: 150, clientY: 20 }));
+      vi.advanceTimersByTime(150);
+      compactDimmer.dispatchEvent(createPointerEvent('pointerup', { clientX: 150, clientY: 20 }));
+      compactDimmer.click();
+    });
+    expect(compactDimmer.textContent).toContain('OFF');
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    // Toggle back On
+    await act(async () => {
+      compactDimmer.click();
+    });
+    expect(compactDimmer.textContent).toContain('60%');
+
+    // Long-press (>= 400ms) opens DimmerModal and suppresses release toggle
+    await act(async () => {
+      compactDimmer.dispatchEvent(createPointerEvent('pointerdown', { clientX: 150, clientY: 20 }));
+      vi.advanceTimersByTime(420);
+    });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('Kitchen Spot');
+    expect(dialog?.textContent).toContain('60%');
+
+    await act(async () => {
+      compactDimmer.dispatchEvent(createPointerEvent('pointerup', { clientX: 150, clientY: 20 }));
+      compactDimmer.click();
+    });
+    // Still open and still ON (not toggled off on release)
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(compactDimmer.textContent).toContain('60%');
+
+    // Click preset 25% inside modal
+    await act(async () => {
+      const preset25 = Array.from(dialog!.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === '25%'
+      )!;
+      preset25.click();
+    });
+    expect(compactDimmer.textContent).toContain('25%');
+
+    // Close modal
+    await act(async () => {
+      const closeBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Close dimmer modal"]'
+      )!;
+      closeBtn.click();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('supports draggable inline sliders on 2x1 dimmers and positioned covers plus Open/Stop/Close', async () => {
+    await act(async () => {
+      root.render(<StageHarness />);
+    });
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    // 2x1 dimmer slider
+    const dimmerSlider = container.querySelector<HTMLElement>(
+      '[role="slider"][aria-label="Floor Lamp brightness"]'
+    )!;
+    vi.spyOn(dimmerSlider, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 20,
+      width: 200,
+      height: 20,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    await act(async () => {
+      dimmerSlider.dispatchEvent(createPointerEvent('pointerdown', { clientX: 50 }));
+      dimmerSlider.dispatchEvent(createPointerEvent('pointermove', { clientX: 160 }));
+      dimmerSlider.dispatchEvent(createPointerEvent('pointerup', { clientX: 160 }));
+    });
+
+    const wideDimmer = getTileEl(container, 'tile-wide-dimmer');
+    expect(wideDimmer.textContent).toContain('80%');
+
+    // Positioned cover slider + Open/Stop/Close buttons
+    const coverSlider = container.querySelector<HTMLElement>(
+      '[role="slider"][aria-label="Window Blinds position"]'
+    )!;
+    vi.spyOn(coverSlider, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 20,
+      width: 200,
+      height: 20,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    await act(async () => {
+      coverSlider.dispatchEvent(createPointerEvent('pointerdown', { clientX: 40 }));
+      coverSlider.dispatchEvent(createPointerEvent('pointerup', { clientX: 40 }));
+    });
+    const coverEl = getTileEl(container, 'tile-cover');
+    expect(coverEl.textContent).toContain('20%');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Window Blinds Open"]')?.click();
+    });
+    expect(coverEl.textContent).toContain('100%');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Window Blinds Close"]')?.click();
+    });
+    expect(coverEl.textContent).toContain('0%');
+  });
+
+  it('switches Light/Dark theme at runtime via Theme Toggle tile and blocks unavailable tiles', async () => {
+    await act(async () => {
+      root.render(<StageHarness initialTheme="dark" />);
+    });
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    const themeTile = getTileEl(container, 'tile-theme');
+    expect(themeTile.textContent).toContain('Dark mode');
+
+    await act(async () => {
+      themeTile.click();
+    });
+    expect(themeTile.textContent).toContain('Light mode');
+
+    // Trigger unavailable fault on all entity tiles
+    const faultSelect = container.querySelector<HTMLSelectElement>('#sim-unavailable-select')!;
+    await act(async () => {
+      faultSelect.value = 'all';
+      faultSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const toggleEl = getTileEl(container, 'tile-toggle');
+    const sensorEl = getTileEl(container, 'tile-sensor');
+    expect(toggleEl.getAttribute('data-unavailable')).toBe('true');
+    expect(toggleEl.getAttribute('aria-disabled')).toBe('true');
+    expect(toggleEl.textContent).toContain('N/A');
+    expect(sensorEl.textContent).toContain('—');
+    expect(themeTile.getAttribute('data-unavailable')).toBe('false');
+
+    // Clicking an unavailable tile does not change its state
+    await act(async () => {
+      toggleEl.click();
+    });
+    expect(toggleEl.textContent).toContain('N/A');
+  });
+});

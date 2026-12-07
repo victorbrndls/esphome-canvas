@@ -15,6 +15,7 @@ import {
 } from '../../data/mockEntities';
 import { downloadProjectAsJson } from '../../storage/projectStorage';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
+import { CanvasMode } from '../../hooks/usePanelSimulation';
 import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
 import { canPlaceTile } from '../../utils/gridLayout';
 import {
@@ -39,8 +40,16 @@ interface CanvasEditorProps {
 export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: CanvasEditorProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [previewTheme, setPreviewTheme] = useState<ThemeMode>(project.initialTheme);
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>('edit');
   const [activeDrag, setActiveDrag] = useState<CanvasDragItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const handleModeChange = (nextMode: CanvasMode) => {
+    if (nextMode === 'simulate') {
+      setActiveDrag(null);
+    }
+    setCanvasMode(nextMode);
+  };
 
   const board = getBoardPreset(project.boardId);
   const activePage = project.pages[0];
@@ -70,10 +79,10 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     }
   };
 
-  // Delete / Backspace shortcut removes the selected tile when not editing an input
+  // Delete / Backspace shortcut removes the selected tile when in Edit mode and not editing an input
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!selectedTileId) {
+      if (canvasMode === 'simulate' || !selectedTileId) {
         return;
       }
       if (event.key !== 'Delete' && event.key !== 'Backspace') {
@@ -273,7 +282,9 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           entitiesById={haCatalog.entitiesById}
           selectedTileId={selectedTileId}
           previewTheme={previewTheme}
+          mode={canvasMode}
           activeDrag={activeDrag}
+          onModeChange={handleModeChange}
           onPreviewThemeChange={setPreviewTheme}
           onSelectTile={setSelectedTileId}
           onStartDragTile={setActiveDrag}
