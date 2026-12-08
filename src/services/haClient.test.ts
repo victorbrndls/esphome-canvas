@@ -528,4 +528,33 @@ describe('haClient normalization & REST fetching', () => {
       expect(badPayloadResult.error.kind).toBe('invalid_payload');
     }
   });
+
+  it('extracts valid last_changed, last_updated, and last_reported ISO timestamps and ignores malformed ones', () => {
+    const valid = normalizeHaState({
+      entity_id: 'sensor.0xa4c138994cf0f7dd_power',
+      state: '42.5',
+      last_changed: '2026-12-07T23:07:01.598751+00:00',
+      last_updated: '2026-12-07T23:08:01.598751+00:00',
+      last_reported: '2026-12-07T23:09:01.598751+00:00',
+      attributes: {
+        friendly_name: 'Plug Power',
+        unit_of_measurement: 'W',
+      },
+    });
+    expect(valid?.lastChanged).toBe('2026-12-07T23:07:01.598751+00:00');
+    expect(valid?.lastUpdated).toBe('2026-12-07T23:08:01.598751+00:00');
+    expect(valid?.lastReported).toBe('2026-12-07T23:09:01.598751+00:00');
+
+    const malformed = normalizeHaState({
+      entity_id: 'light.porch',
+      state: 'off',
+      last_changed: 'not-a-timestamp',
+      last_updated: 12345,
+      last_reported: '   ',
+      attributes: {},
+    });
+    expect(malformed?.lastChanged).toBeUndefined();
+    expect(malformed?.lastUpdated).toBeUndefined();
+    expect(malformed?.lastReported).toBeUndefined();
+  });
 });

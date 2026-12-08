@@ -5,6 +5,8 @@ import { TileInstance } from '../types/project';
 import {
   formatSensorDisplayValue,
   isEntityStateUnavailable,
+  resolveEntityTimestampMs,
+  tileUsesTimestamp,
 } from '../utils/haEntityHelpers';
 
 export type CanvasMode = 'edit' | 'simulate';
@@ -18,6 +20,9 @@ export interface ResolvedTileSimState {
   sensorValue: string;
   unavailable: boolean;
   isActionFeedbackActive: boolean;
+  lastChangedMs: number | null;
+  lastUpdatedMs: number | null;
+  lastReportedMs: number | null;
 }
 
 interface SimEntryOverride {
@@ -27,6 +32,9 @@ interface SimEntryOverride {
   coverPosition?: number;
   coverCommand?: CoverCommand | null;
   actionFeedbackUntil?: number;
+  lastChangedMs?: number;
+  lastUpdatedMs?: number;
+  lastReportedMs?: number;
 }
 
 interface UsePanelSimulationOptions {
@@ -84,6 +92,9 @@ function resolveBaselineState(
     coverCommand: null,
     sensorValue,
     unavailable: naturalUnavailable,
+    lastChangedMs: resolveEntityTimestampMs(resolvedEntity, 'last_changed'),
+    lastUpdatedMs: resolveEntityTimestampMs(resolvedEntity, 'last_updated'),
+    lastReportedMs: resolveEntityTimestampMs(resolvedEntity, 'last_reported'),
   };
 }
 
@@ -106,6 +117,17 @@ export function usePanelSimulation({
       actionTimersRef.current = [];
     };
   }, []);
+
+  const hasTimestampTiles = tiles.some(tileUsesTimestamp);
+  useEffect(() => {
+    if (!hasTimestampTiles) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      setActionTick((tick) => tick + 1);
+    }, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, [hasTimestampTiles]);
 
   // Close the dimmer modal if the underlying tile is deleted or resized out of 1x1
   useEffect(() => {
@@ -147,6 +169,9 @@ export function usePanelSimulation({
         sensorValue: unavailable ? '—' : baseline.sensorValue,
         unavailable,
         isActionFeedbackActive,
+        lastChangedMs: override?.lastChangedMs ?? baseline.lastChangedMs,
+        lastUpdatedMs: override?.lastUpdatedMs ?? baseline.lastUpdatedMs,
+        lastReportedMs: override?.lastReportedMs ?? baseline.lastReportedMs,
       };
     },
     [allUnavailable, entitiesById, overrides, unavailableKeys]
@@ -163,6 +188,7 @@ export function usePanelSimulation({
       const resolvedEntity =
         entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
       const baseline = resolveBaselineState(tile, resolvedEntity);
+      const now = Date.now();
 
       setOverrides((prev) => {
         const current = prev[key];
@@ -182,6 +208,9 @@ export function usePanelSimulation({
                 current?.brightness && current.brightness > 0
                   ? current.brightness
                   : rememberedBrightness,
+              lastChangedMs: now,
+              lastUpdatedMs: now,
+              lastReportedMs: now,
             },
           };
         }
@@ -191,6 +220,9 @@ export function usePanelSimulation({
           [key]: {
             ...current,
             isOn: nextIsOn,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
           },
         };
       });
@@ -206,6 +238,8 @@ export function usePanelSimulation({
       }
       const key = getSimBindingKey(tile);
       const clamped = clampPercent(nextBrightness);
+      const now = Date.now();
+      const onStateChanged = (clamped > 0) !== state.isOn;
 
       setOverrides((prev) => {
         const current = prev[key];
@@ -220,6 +254,9 @@ export function usePanelSimulation({
                 ? clamped
                 : (current?.lastNonZeroBrightness ??
                   (state.brightness > 0 ? state.brightness : 75)),
+            ...(onStateChanged ? { lastChangedMs: now } : {}),
+            lastUpdatedMs: now,
+            lastReportedMs: now,
           },
         };
       });
@@ -235,6 +272,8 @@ export function usePanelSimulation({
       }
       const key = getSimBindingKey(tile);
       const clamped = clampPercent(nextPosition);
+      const now = Date.now();
+      const openStateChanged = (clamped > 0) !== (state.coverPosition > 0);
 
       setOverrides((prev) => ({
         ...prev,
@@ -242,6 +281,9 @@ export function usePanelSimulation({
           ...prev[key],
           coverPosition: clamped,
           coverCommand: null,
+          ...(openStateChanged ? { lastChangedMs: now } : {}),
+          lastUpdatedMs: now,
+          lastReportedMs: now,
         },
       }));
     },
@@ -255,6 +297,7 @@ export function usePanelSimulation({
         return;
       }
       const key = getSimBindingKey(tile);
+      const now = Date.now();
 
       setOverrides((prev) => {
         const current = prev[key];
@@ -270,6 +313,9 @@ export function usePanelSimulation({
             ...current,
             coverPosition: nextPosition,
             coverCommand: command,
+            ...(command === 'open' || command === 'close' ? { lastChangedMs: now } : {}),
+            lastUpdatedMs: now,
+            lastReportedMs: now,
           },
         };
       });
@@ -284,13 +330,17 @@ export function usePanelSimulation({
         return;
       }
       const key = getSimBindingKey(tile);
-      const expiresAt = Date.now() + INTERACTION_TOKENS.actionFeedbackMs;
+      const now = Date.now();
+      const expiresAt = now + INTERACTION_TOKENS.actionFeedbackMs;
 
       setOverrides((prev) => ({
         ...prev,
         [key]: {
           ...prev[key],
           actionFeedbackUntil: expiresAt,
+          lastChangedMs: now,
+          lastUpdatedMs: now,
+          lastReportedMs: now,
         },
       }));
 

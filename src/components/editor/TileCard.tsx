@@ -10,11 +10,19 @@ import {
   THEME_PALETTES,
   fontTokenToCss,
 } from '../../tokens/designTokens';
-import { ThemeMode, TileInstance } from '../../types/project';
 import {
+  EntityTimestampField,
+  ThemeMode,
+  TileInstance,
+  TileSlotContent,
+} from '../../types/project';
+import {
+  formatEntityTimestamp,
   formatSensorDisplayValue,
   isEntityStateUnavailable,
+  isTimestampSlotContent,
   resolveActionTarget,
+  resolveEntityTimestampMs,
 } from '../../utils/haEntityHelpers';
 import { MdiIcon } from '../MdiIcon';
 import { InlineSlider } from './InlineSlider';
@@ -169,6 +177,14 @@ export function TileCard({
   const iconPath = resolveMdiPath(tile.icon);
 
   const unavailableIconPath = resolveMdiPath('mdi:alert-circle-outline');
+  const timestampFormat = tile.options?.timestampFormat ?? 'relative';
+  const getFormattedTimestamp = (field: EntityTimestampField): string => {
+    const ms = resolveEntityTimestampMs(resolvedEntity, field, isSimulate ? simState : undefined);
+    return formatEntityTimestamp(ms, timestampFormat);
+  };
+  const badgeContent: TileSlotContent = tile.options?.badgeContent ?? 'default';
+  const subtitleContent: TileSlotContent = tile.options?.subtitleContent ?? 'default';
+  const primaryContent: TileSlotContent = tile.options?.primaryContent ?? 'default';
 
   const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
     if (isSimulate) {
@@ -316,6 +332,30 @@ export function TileCard({
           ? palette.amber.text
           : palette.textMuted;
 
+      const dimmerBadgeText = isTimestampSlotContent(badgeContent)
+        ? getFormattedTimestamp(badgeContent)
+        : isOn
+          ? `${brightness}%`
+          : 'OFF';
+      const dimmerSubtitleText =
+        subtitleContent === 'none'
+          ? null
+          : unavailable
+            ? isCompact
+              ? 'Offline'
+              : 'Entity offline'
+            : subtitleContent === 'default'
+              ? isCompact
+                ? 'Tap · Hold dimmer'
+                : isLarge
+                  ? 'Large Dimmer'
+                  : 'Inline Brightness'
+              : subtitleContent === 'state'
+                ? isOn
+                  ? `${brightness}%`
+                  : 'Off'
+                : getFormattedTimestamp(subtitleContent);
+
       if (isCompact) {
         return (
           <>
@@ -334,8 +374,9 @@ export function TileCard({
               </div>
               {unavailable ? (
                 renderUnavailableBadge()
-              ) : (
+              ) : badgeContent === 'none' ? null : (
                 <span
+                  className="truncate"
                   style={{
                     ...fontTokenToCss(INTER_FONT_TOKENS.caption),
                     borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
@@ -345,7 +386,7 @@ export function TileCard({
                     color: badgeColor,
                   }}
                 >
-                  {isOn ? `${brightness}%` : 'OFF'}
+                  {dimmerBadgeText}
                 </span>
               )}
             </div>
@@ -353,16 +394,18 @@ export function TileCard({
               <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelCompact)}>
                 {tile.label}
               </div>
-              <div
-                className="mt-0.5 truncate"
-                style={{
-                  ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-                  fontWeight: 500,
-                  color: unavailable ? palette.textUnavailable : palette.textMuted,
-                }}
-              >
-                {unavailable ? 'Offline' : 'Tap · Hold dimmer'}
-              </div>
+              {dimmerSubtitleText !== null && (
+                <div
+                  className="mt-0.5 truncate"
+                  style={{
+                    ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                    fontWeight: 500,
+                    color: unavailable ? palette.textUnavailable : palette.textMuted,
+                  }}
+                >
+                  {dimmerSubtitleText}
+                </div>
+              )}
             </div>
           </>
         );
@@ -388,25 +431,31 @@ export function TileCard({
                 <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}>
                   {tile.label}
                 </div>
-                <div
-                  className="mt-0.5 truncate"
-                  style={{
-                    ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-                    fontWeight: 500,
-                    color: unavailable ? palette.textUnavailable : palette.textMuted,
-                  }}
-                >
-                  {unavailable ? 'Entity offline' : isLarge ? 'Large Dimmer' : 'Inline Brightness'}
-                </div>
+                {dimmerSubtitleText !== null && (
+                  <div
+                    className="mt-0.5 truncate"
+                    style={{
+                      ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                      fontWeight: 500,
+                      color: unavailable ? palette.textUnavailable : palette.textMuted,
+                    }}
+                  >
+                    {dimmerSubtitleText}
+                  </div>
+                )}
               </div>
             </div>
             {unavailable ? (
               renderUnavailableBadge()
-            ) : (
+            ) : badgeContent === 'none' ? null : (
               <span
                 className="shrink-0"
                 style={{
-                  ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
+                  ...fontTokenToCss(
+                    isTimestampSlotContent(badgeContent)
+                      ? INTER_FONT_TOKENS.caption
+                      : INTER_FONT_TOKENS.labelCompact
+                  ),
                   borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
                   paddingInline: GEOMETRY_TOKENS.badgePadXPx,
                   paddingBlock: GEOMETRY_TOKENS.badgePadYPx,
@@ -414,7 +463,7 @@ export function TileCard({
                   color: badgeColor,
                 }}
               >
-                {isOn ? `${brightness}%` : 'OFF'}
+                {dimmerBadgeText}
               </span>
             )}
           </div>
@@ -438,35 +487,91 @@ export function TileCard({
       const supportsPosition = Boolean(tile.options?.supportsPosition);
       const coverIconBg = unavailable ? palette.subPillBg : palette.sky.softBg;
       const coverIconColor = unavailable ? palette.textUnavailable : palette.sky.text;
+      const isClosed = isSimulate
+        ? coverPosition === 0
+        : resolvedEntity?.state === 'closed' || coverPosition === 0;
+
+      const coverBadgeText =
+        badgeContent === 'none'
+          ? null
+          : badgeContent === 'default'
+            ? supportsPosition
+              ? `${coverPosition}%`
+              : null
+            : badgeContent === 'state'
+              ? supportsPosition
+                ? `${coverPosition}%`
+                : isClosed
+                  ? 'Closed'
+                  : 'Open'
+              : getFormattedTimestamp(badgeContent);
+
+      const showCoverSubtitle =
+        subtitleContent === 'default' ? !isCompact : subtitleContent !== 'none';
+      const coverSubtitleText = !showCoverSubtitle
+        ? null
+        : unavailable
+          ? isCompact
+            ? 'Offline'
+            : 'Entity offline'
+          : subtitleContent === 'default'
+            ? supportsPosition
+              ? `Position · ${coverPosition}%`
+              : 'Open / Stop / Close'
+            : subtitleContent === 'state'
+              ? supportsPosition
+                ? isCompact
+                  ? `${coverPosition}%`
+                  : `Position · ${coverPosition}%`
+                : isClosed
+                  ? 'Closed'
+                  : 'Open'
+              : isTimestampSlotContent(subtitleContent)
+                ? getFormattedTimestamp(subtitleContent)
+                : null;
+
+      const coverBadgePill = unavailable ? (
+        renderUnavailableBadge()
+      ) : coverBadgeText !== null ? (
+        <span
+          className="shrink-0 truncate"
+          style={{
+            ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+            borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
+            paddingInline: GEOMETRY_TOKENS.badgePadXPx,
+            paddingBlock: GEOMETRY_TOKENS.badgePadYPx,
+            backgroundColor: supportsPosition ? palette.sky.softBg : palette.subPillBg,
+            color: supportsPosition ? palette.sky.text : palette.subPillText,
+          }}
+        >
+          {coverBadgeText}
+        </span>
+      ) : null;
 
       return (
         <>
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <div
-                className="flex shrink-0 items-center justify-center"
-                style={{
-                  width: isCompact
-                    ? GEOMETRY_TOKENS.iconBoxSensorPx
-                    : GEOMETRY_TOKENS.iconBoxCompactPx,
-                  height: isCompact
-                    ? GEOMETRY_TOKENS.iconBoxSensorPx
-                    : GEOMETRY_TOKENS.iconBoxCompactPx,
-                  borderRadius: GEOMETRY_TOKENS.iconBoxRadiusPx,
-                  backgroundColor: supportsPosition ? coverIconBg : palette.subPillBg,
-                  color: supportsPosition ? coverIconColor : palette.subPillText,
-                }}
-              >
-                <MdiIcon
-                  path={iconPath}
-                  size={isCompact ? MDI_FONT_TOKENS.sm.sizePx : MDI_FONT_TOKENS.md.sizePx}
-                />
+          {isCompact ? (
+            <>
+              <div className="flex items-start justify-between gap-1">
+                <div
+                  className="flex shrink-0 items-center justify-center"
+                  style={{
+                    width: GEOMETRY_TOKENS.iconBoxSensorPx,
+                    height: GEOMETRY_TOKENS.iconBoxSensorPx,
+                    borderRadius: GEOMETRY_TOKENS.iconBoxRadiusPx,
+                    backgroundColor: supportsPosition ? coverIconBg : palette.subPillBg,
+                    color: supportsPosition ? coverIconColor : palette.subPillText,
+                  }}
+                >
+                  <MdiIcon path={iconPath} size={MDI_FONT_TOKENS.sm.sizePx} />
+                </div>
+                {coverBadgePill}
               </div>
               <div className="min-w-0">
                 <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelCompact)}>
                   {tile.label}
                 </div>
-                {!isCompact && (
+                {coverSubtitleText !== null && (
                   <div
                     className="truncate"
                     style={{
@@ -475,35 +580,47 @@ export function TileCard({
                       color: unavailable ? palette.textUnavailable : palette.textMuted,
                     }}
                   >
-                    {unavailable
-                      ? 'Entity offline'
-                      : supportsPosition
-                        ? `Position · ${coverPosition}%`
-                        : 'Open / Stop / Close'}
+                    {coverSubtitleText}
                   </div>
                 )}
               </div>
-            </div>
-            {unavailable ? (
-              renderUnavailableBadge()
-            ) : (
-              supportsPosition && (
-                <span
-                  className="shrink-0"
+            </>
+          ) : (
+            <div className="flex items-start justify-between gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <div
+                  className="flex shrink-0 items-center justify-center"
                   style={{
-                    ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-                    borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
-                    paddingInline: GEOMETRY_TOKENS.badgePadXPx,
-                    paddingBlock: GEOMETRY_TOKENS.badgePadYPx,
-                    backgroundColor: palette.sky.softBg,
-                    color: palette.sky.text,
+                    width: GEOMETRY_TOKENS.iconBoxCompactPx,
+                    height: GEOMETRY_TOKENS.iconBoxCompactPx,
+                    borderRadius: GEOMETRY_TOKENS.iconBoxRadiusPx,
+                    backgroundColor: supportsPosition ? coverIconBg : palette.subPillBg,
+                    color: supportsPosition ? coverIconColor : palette.subPillText,
                   }}
                 >
-                  {coverPosition}%
-                </span>
-              )
-            )}
-          </div>
+                  <MdiIcon path={iconPath} size={MDI_FONT_TOKENS.md.sizePx} />
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelCompact)}>
+                    {tile.label}
+                  </div>
+                  {coverSubtitleText !== null && (
+                    <div
+                      className="truncate"
+                      style={{
+                        ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                        fontWeight: 500,
+                        color: unavailable ? palette.textUnavailable : palette.textMuted,
+                      }}
+                    >
+                      {coverSubtitleText}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {coverBadgePill}
+            </div>
+          )}
 
           <div className="mt-auto space-y-1.5">
             {supportsPosition && !isCompact && (
@@ -606,11 +723,38 @@ export function TileCard({
         ? ''
         : (tile.options?.unit ?? resolvedEntity?.attributes.unitOfMeasurement ?? '');
       const binaryActive = isBinarySensor && !unavailable && isOn;
+      const isPrimaryTimestamp = isTimestampSlotContent(primaryContent);
+      const isBadgeTimestamp = isTimestampSlotContent(badgeContent);
+      const topRightText =
+        badgeContent === 'none'
+          ? null
+          : badgeContent === 'default'
+            ? isBinarySensor
+              ? 'Binary'
+              : 'Sensor'
+            : badgeContent === 'state'
+              ? unavailable
+                ? '—'
+                : unit
+                  ? `${sensorValue} ${unit}`
+                  : sensorValue
+              : unavailable
+                ? '—'
+                : getFormattedTimestamp(badgeContent);
+      const primaryDisplayText =
+        primaryContent === 'none'
+          ? null
+          : isPrimaryTimestamp
+            ? unavailable
+              ? '—'
+              : getFormattedTimestamp(primaryContent)
+            : sensorValue;
+
       return (
         <>
           <div className="flex items-center justify-between gap-1">
             <div
-              className="flex items-center justify-center"
+              className="flex shrink-0 items-center justify-center"
               style={{
                 width: GEOMETRY_TOKENS.iconBoxSensorPx,
                 height: GEOMETRY_TOKENS.iconBoxSensorPx,
@@ -627,43 +771,45 @@ export function TileCard({
             </div>
             {unavailable ? (
               renderUnavailableBadge()
-            ) : (
+            ) : topRightText !== null ? (
               <span
-                className="truncate uppercase"
+                className={`truncate ${badgeContent === 'default' && !isBadgeTimestamp ? 'uppercase' : ''}`}
                 style={{
                   ...fontTokenToCss(INTER_FONT_TOKENS.caption),
                   color: palette.textMuted,
                 }}
               >
-                {isBinarySensor ? 'Binary' : 'Sensor'}
+                {topRightText}
               </span>
-            )}
+            ) : null}
           </div>
           <div className="mt-auto min-w-0">
-            <div className="flex min-w-0 items-baseline gap-0.5">
-              <span
-                className="min-w-0 truncate"
-                style={{
-                  ...fontTokenToCss(INTER_FONT_TOKENS.sensorValue),
-                  letterSpacing: '-0.02em',
-                  color: unavailable ? palette.textUnavailable : palette.textPrimary,
-                }}
-              >
-                {sensorValue}
-              </span>
-              {!unavailable && unit && (
+            {primaryDisplayText !== null && (
+              <div className="flex min-w-0 items-baseline gap-0.5">
                 <span
-                  className="shrink-0"
+                  className="min-w-0 truncate"
                   style={{
-                    ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
-                    fontWeight: 500,
-                    color: palette.textMuted,
+                    ...fontTokenToCss(INTER_FONT_TOKENS.sensorValue),
+                    letterSpacing: '-0.02em',
+                    color: unavailable ? palette.textUnavailable : palette.textPrimary,
                   }}
                 >
-                  {unit}
+                  {primaryDisplayText}
                 </span>
-              )}
-            </div>
+                {!unavailable && !isPrimaryTimestamp && unit && (
+                  <span
+                    className="shrink-0"
+                    style={{
+                      ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
+                      fontWeight: 500,
+                      color: palette.textMuted,
+                    }}
+                  >
+                    {unit}
+                  </span>
+                )}
+              </div>
+            )}
             <div
               className="truncate"
               style={{
@@ -682,6 +828,34 @@ export function TileCard({
     if (tile.type === 'action') {
       const iconBg = unavailable ? palette.subPillBg : palette.indigo.softBg;
       const iconColor = unavailable ? palette.textUnavailable : palette.indigo.text;
+      const actionStateLabel =
+        resolvedEntity &&
+        !isEntityStateUnavailable(resolvedEntity.state, effectiveEntityId) &&
+        resolvedEntity.state !== 'unknown' &&
+        resolvedEntity.state !== 'scening'
+          ? formatSensorDisplayValue(resolvedEntity.state, { entityId: effectiveEntityId })
+          : null;
+      const actionBadgeText = isActionFeedbackActive
+        ? 'Activated'
+        : badgeContent === 'default'
+          ? 'Run'
+          : badgeContent === 'state'
+            ? (actionStateLabel ?? 'Run')
+            : isTimestampSlotContent(badgeContent)
+              ? getFormattedTimestamp(badgeContent)
+              : 'Run';
+      const actionSubtitleText =
+        subtitleContent === 'none'
+          ? null
+          : unavailable
+            ? 'Offline'
+            : isActionFeedbackActive && !isTimestampSlotContent(subtitleContent)
+              ? 'Triggered'
+              : subtitleContent === 'default'
+                ? resolveActionTarget(tile.entityId).subtitle
+                : subtitleContent === 'state'
+                  ? (actionStateLabel ?? resolveActionTarget(tile.entityId).subtitle)
+                  : getFormattedTimestamp(subtitleContent);
 
       return (
         <>
@@ -700,8 +874,9 @@ export function TileCard({
             </div>
             {unavailable ? (
               renderUnavailableBadge()
-            ) : (
+            ) : badgeContent === 'none' ? null : (
               <span
+                className="truncate"
                 style={{
                   ...fontTokenToCss(INTER_FONT_TOKENS.caption),
                   borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
@@ -713,7 +888,7 @@ export function TileCard({
                   color: isActionFeedbackActive ? '#FFFFFF' : palette.indigo.text,
                 }}
               >
-                {isActionFeedbackActive ? 'Activated' : 'Run'}
+                {actionBadgeText}
               </span>
             )}
           </div>
@@ -721,26 +896,45 @@ export function TileCard({
             <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelCompact)}>
               {tile.label}
             </div>
-            <div
-              className="mt-0.5 truncate"
-              style={{
-                ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-                fontWeight: 500,
-                color: unavailable ? palette.textUnavailable : palette.textMuted,
-              }}
-            >
-              {unavailable
-                ? 'Offline'
-                : isActionFeedbackActive
-                  ? 'Triggered'
-                  : resolveActionTarget(tile.entityId).subtitle}
-            </div>
+            {actionSubtitleText !== null && (
+              <div
+                className="mt-0.5 truncate"
+                style={{
+                  ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                  fontWeight: 500,
+                  color: unavailable ? palette.textUnavailable : palette.textMuted,
+                }}
+              >
+                {actionSubtitleText}
+              </div>
+            )}
           </div>
         </>
       );
     }
 
     // Default: toggle
+    const isToggleBadgeTimestamp = isTimestampSlotContent(badgeContent);
+    const toggleBadgeText = isToggleBadgeTimestamp
+      ? getFormattedTimestamp(badgeContent)
+      : isOn
+        ? 'On'
+        : 'Off';
+    const toggleSubtitleText =
+      subtitleContent === 'none'
+        ? null
+        : unavailable
+          ? 'Offline'
+          : subtitleContent === 'default'
+            ? isOn
+              ? 'Tap to turn off'
+              : 'Tap to turn on'
+            : subtitleContent === 'state'
+              ? isOn
+                ? 'On'
+                : 'Off'
+              : getFormattedTimestamp(subtitleContent);
+
     return (
       <>
         <div className="flex items-start justify-between gap-1">
@@ -763,9 +957,9 @@ export function TileCard({
           </div>
           {unavailable ? (
             renderUnavailableBadge()
-          ) : (
+          ) : badgeContent === 'none' ? null : (
             <span
-              className="uppercase"
+              className={isToggleBadgeTimestamp ? 'truncate' : 'uppercase'}
               style={{
                 ...fontTokenToCss(INTER_FONT_TOKENS.caption),
                 borderRadius: GEOMETRY_TOKENS.badgeRadiusPx,
@@ -775,7 +969,7 @@ export function TileCard({
                 color: isOn ? palette.amber.text : palette.subPillText,
               }}
             >
-              {isOn ? 'On' : 'Off'}
+              {toggleBadgeText}
             </span>
           )}
         </div>
@@ -783,16 +977,18 @@ export function TileCard({
           <div className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelCompact)}>
             {tile.label}
           </div>
-          <div
-            className="mt-0.5 truncate"
-            style={{
-              ...fontTokenToCss(INTER_FONT_TOKENS.caption),
-              fontWeight: 500,
-              color: unavailable ? palette.textUnavailable : palette.textMuted,
-            }}
-          >
-            {unavailable ? 'Offline' : isOn ? 'Tap to turn off' : 'Tap to turn on'}
-          </div>
+          {toggleSubtitleText !== null && (
+            <div
+              className="mt-0.5 truncate"
+              style={{
+                ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                fontWeight: 500,
+                color: unavailable ? palette.textUnavailable : palette.textMuted,
+              }}
+            >
+              {toggleSubtitleText}
+            </div>
+          )}
         </div>
       </>
     );

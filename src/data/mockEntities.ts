@@ -19,6 +19,9 @@ export interface HaCatalogEntity {
   friendlyName: string;
   icon: string;
   state: string;
+  lastChanged?: string;
+  lastUpdated?: string;
+  lastReported?: string;
   attributes: {
     supportedColorModes?: string[];
     brightnessPercent?: number;
@@ -43,6 +46,9 @@ export const DOMAIN_DISPLAY_LABELS: Record<HaEntityDomain, string> = {
   script: 'Script',
 };
 
+const MOCK_BASE_MS = Date.now();
+const minsAgo = (minutes: number): string => new Date(MOCK_BASE_MS - minutes * 60_000).toISOString();
+
 export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
   {
     entityId: 'light.living_room_ceiling',
@@ -50,6 +56,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Ceiling Light',
     icon: 'mdi:ceiling-light',
     state: 'on',
+    lastChanged: minsAgo(18),
+    lastUpdated: minsAgo(18),
+    lastReported: minsAgo(4),
     attributes: {
       supportedColorModes: ['onoff'],
     },
@@ -60,6 +69,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Floor Lamp',
     icon: 'mdi:floor-lamp',
     state: 'on',
+    lastChanged: minsAgo(42),
+    lastUpdated: minsAgo(12),
+    lastReported: minsAgo(3),
     attributes: {
       supportedColorModes: ['brightness'],
       brightnessPercent: 75,
@@ -71,6 +83,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Kitchen Island',
     icon: 'mdi:brightness-6',
     state: 'on',
+    lastChanged: minsAgo(95),
+    lastUpdated: minsAgo(25),
+    lastReported: minsAgo(5),
     attributes: {
       supportedColorModes: ['color_temp', 'brightness'],
       brightnessPercent: 60,
@@ -82,6 +97,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Espresso Machine',
     icon: 'mdi:coffee-maker-outline',
     state: 'off',
+    lastChanged: minsAgo(180),
+    lastUpdated: minsAgo(180),
+    lastReported: minsAgo(15),
     attributes: {},
   },
   {
@@ -90,6 +108,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Patio Fan',
     icon: 'mdi:fan',
     state: 'on',
+    lastChanged: minsAgo(34),
+    lastUpdated: minsAgo(34),
+    lastReported: minsAgo(6),
     attributes: {},
   },
   {
@@ -98,6 +119,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Guest Mode',
     icon: 'mdi:toggle-switch-outline',
     state: 'off',
+    lastChanged: minsAgo(1500),
+    lastUpdated: minsAgo(1500),
+    lastReported: minsAgo(1500),
     attributes: {},
   },
   {
@@ -106,6 +130,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Quiet Hours',
     icon: 'mdi:sleep',
     state: 'on',
+    lastChanged: minsAgo(420),
+    lastUpdated: minsAgo(420),
+    lastReported: minsAgo(420),
     attributes: {},
   },
   {
@@ -114,6 +141,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Window Blinds',
     icon: 'mdi:blinds',
     state: 'open',
+    lastChanged: minsAgo(65),
+    lastUpdated: minsAgo(20),
+    lastReported: minsAgo(8),
     attributes: {
       supportsPosition: true,
       currentPosition: 65,
@@ -125,6 +155,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Master Curtains',
     icon: 'mdi:curtains',
     state: 'open',
+    lastChanged: minsAgo(130),
+    lastUpdated: minsAgo(55),
+    lastReported: minsAgo(10),
     attributes: {
       supportsPosition: true,
       currentPosition: 40,
@@ -136,6 +169,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Garage Shutter',
     icon: 'mdi:window-shutter',
     state: 'closed',
+    lastChanged: minsAgo(310),
+    lastUpdated: minsAgo(310),
+    lastReported: minsAgo(22),
     attributes: {
       supportsPosition: false,
     },
@@ -146,6 +182,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Temperature',
     icon: 'mdi:thermometer',
     state: '22.4',
+    lastChanged: minsAgo(9),
+    lastUpdated: minsAgo(9),
+    lastReported: minsAgo(2),
     attributes: {
       unitOfMeasurement: '°C',
     },
@@ -156,6 +195,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Humidity',
     icon: 'mdi:water-percent',
     state: '48',
+    lastChanged: minsAgo(27),
+    lastUpdated: minsAgo(27),
+    lastReported: minsAgo(3),
     attributes: {
       unitOfMeasurement: '%',
     },
@@ -166,6 +208,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Solar Power',
     icon: 'mdi:flash-outline',
     state: '1420',
+    lastChanged: minsAgo(5),
+    lastUpdated: minsAgo(5),
+    lastReported: minsAgo(2),
     attributes: {
       unitOfMeasurement: 'W',
     },
@@ -176,6 +221,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Movie Night',
     icon: 'mdi:television',
     state: 'scening',
+    lastChanged: minsAgo(780),
+    lastUpdated: minsAgo(780),
+    lastReported: minsAgo(780),
     attributes: {},
   },
   {
@@ -184,6 +232,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Bright Morning',
     icon: 'mdi:white-balance-sunny',
     state: 'scening',
+    lastChanged: minsAgo(600),
+    lastUpdated: minsAgo(600),
+    lastReported: minsAgo(600),
     attributes: {},
   },
   {
@@ -192,6 +243,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Goodnight Routine',
     icon: 'mdi:script-text-outline',
     state: 'off',
+    lastChanged: minsAgo(720),
+    lastUpdated: minsAgo(720),
+    lastReported: minsAgo(720),
     attributes: {},
   },
   {
@@ -200,6 +254,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Close All Blinds',
     icon: 'mdi:blinds-open',
     state: 'off',
+    lastChanged: minsAgo(540),
+    lastUpdated: minsAgo(540),
+    lastReported: minsAgo(540),
     attributes: {},
   },
   {
@@ -208,6 +265,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Front Door',
     icon: 'mdi:door-open',
     state: 'off',
+    lastChanged: minsAgo(52),
+    lastUpdated: minsAgo(52),
+    lastReported: minsAgo(7),
     attributes: {
       deviceClass: 'door',
     },
@@ -218,6 +278,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Restart Zigbee Bridge',
     icon: 'mdi:restart',
     state: 'unknown',
+    lastChanged: minsAgo(1440),
+    lastUpdated: minsAgo(1440),
+    lastReported: minsAgo(1440),
     attributes: {
       deviceClass: 'restart',
     },
@@ -228,6 +291,9 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Office Motion Lights',
     icon: 'mdi:robot-outline',
     state: 'on',
+    lastChanged: minsAgo(110),
+    lastUpdated: minsAgo(15),
+    lastReported: minsAgo(15),
     attributes: {},
   },
 ];

@@ -510,4 +510,117 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('strtod(x.c_str(), &end)');
     expect(yaml).toContain('x.substr(11, 5)');
   });
+
+  it('compiles configurable slot options and relative/clock ha_time timestamp tracking across all 5 tile types', () => {
+    const project = createNewProject({
+      name: 'Timestamp Slots',
+      deviceName: 'ts-panel',
+      cols: 4,
+      rows: 4,
+      showHeader: false,
+      theme: 'dark',
+    });
+
+    project.pages[0].tiles = [
+      {
+        id: 'ts-toggle',
+        type: 'toggle',
+        entityId: 'light.porch',
+        label: 'Porch',
+        icon: 'mdi:lightbulb',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'none',
+          subtitleContent: 'last_changed',
+          timestampFormat: 'relative',
+        },
+      },
+      {
+        id: 'ts-dimmer',
+        type: 'dimmer',
+        entityId: 'light.kitchen',
+        label: 'Kitchen',
+        icon: 'mdi:brightness-6',
+        col: 1,
+        row: 0,
+        colSpan: 2,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'last_updated',
+          subtitleContent: 'state',
+          timestampFormat: 'clock',
+        },
+      },
+      {
+        id: 'ts-cover',
+        type: 'cover',
+        entityId: 'cover.blinds',
+        label: 'Blinds',
+        icon: 'mdi:blinds',
+        col: 3,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          supportsPosition: true,
+          badgeContent: 'state',
+          subtitleContent: 'last_reported',
+          timestampFormat: 'relative',
+        },
+      },
+      {
+        id: 'ts-sensor',
+        type: 'sensor',
+        entityId: 'sensor.temp',
+        label: 'Temp',
+        icon: 'mdi:thermometer',
+        col: 0,
+        row: 1,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          unit: '°C',
+          primaryContent: 'last_changed',
+          badgeContent: 'state',
+          timestampFormat: 'clock',
+        },
+      },
+      {
+        id: 'ts-action',
+        type: 'action',
+        entityId: 'button.restart_bridge',
+        label: 'Restart',
+        icon: 'mdi:restart',
+        col: 1,
+        row: 1,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'last_changed',
+          subtitleContent: 'none',
+          timestampFormat: 'relative',
+        },
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+
+    // ha_time is emitted even when showHeader is false, without header_clock_label
+    expect(yaml).toContain('id: ha_time');
+    expect(yaml).not.toContain('id: header_clock_label');
+    expect(yaml).toContain('on_time_sync:');
+    expect(yaml).toContain('on_time:');
+
+    // Timestamp tracking globals and formatters
+    expect(yaml).toContain('type: uint32_t');
+    expect(yaml).toContain('Just now');
+    expect(yaml).toContain('esphome::ESPTime::from_epoch_local((time_t) ts).strftime("%H:%M")');
+    expect(yaml).toContain('lvgl.widget.show: badge_box_ts_toggle');
+    expect(yaml).toContain('lvgl.widget.hide: badge_box_ts_toggle');
+    expect(yaml).not.toContain('text: "SENSOR"');
+  });
 });

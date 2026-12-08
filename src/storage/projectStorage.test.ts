@@ -198,4 +198,74 @@ describe('projectStorage & schema validation', () => {
       expect(imported.project.pages[0].tiles[0].id).toBe('tile-light');
     }
   });
+
+  it('preserves valid display slot options and timestampFormat while normalizing defaults and ignoring invalid slot strings', () => {
+    const project = createNewProject({ name: 'Timestamps' });
+    project.pages[0].tiles = [
+      {
+        id: 't-sensor',
+        type: 'sensor',
+        entityId: 'sensor.living_room_temperature',
+        label: 'Temp',
+        icon: 'mdi:thermometer',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          unit: '°C',
+          primaryContent: 'last_changed',
+          badgeContent: 'state',
+          timestampFormat: 'clock',
+        },
+      },
+      {
+        id: 't-toggle',
+        type: 'toggle',
+        entityId: 'light.living_room_ceiling',
+        label: 'Light',
+        icon: 'mdi:ceiling-light',
+        col: 1,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'default',
+          subtitleContent: 'last_reported',
+          timestampFormat: 'relative',
+        },
+      },
+      {
+        id: 't-invalid-slot',
+        type: 'cover',
+        entityId: 'cover.living_room_blinds',
+        label: 'Blinds',
+        icon: 'mdi:blinds',
+        col: 2,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'bogus_slot' as unknown as 'none',
+          subtitleContent: 'none',
+        },
+      },
+    ];
+
+    const imported = importProjectFromJsonText(serializeProjectToJson(project));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      const [sensorTile, toggleTile, coverTile] = imported.project.pages[0].tiles;
+      expect(sensorTile.options?.primaryContent).toBe('last_changed');
+      expect(sensorTile.options?.badgeContent).toBe('state');
+      expect(sensorTile.options?.timestampFormat).toBe('clock');
+
+      expect(toggleTile.options?.badgeContent).toBeUndefined();
+      expect(toggleTile.options?.subtitleContent).toBe('last_reported');
+      expect(toggleTile.options?.timestampFormat).toBeUndefined();
+
+      expect(coverTile.options?.badgeContent).toBeUndefined();
+      expect(coverTile.options?.subtitleContent).toBe('none');
+    }
+  });
 });

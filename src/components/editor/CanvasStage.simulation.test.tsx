@@ -383,4 +383,226 @@ describe('CanvasStage Edit / Simulate interactive parity', () => {
     });
     expect(toggleEl.textContent).toContain('N/A');
   });
+
+  it('renders configurable slots and relative/clock timestamps and updates them to Just now -> 1m ago on interaction', async () => {
+    vi.useFakeTimers();
+    const fixedNow = new Date(2026, 11, 8, 14, 30, 0);
+    vi.setSystemTime(fixedNow);
+
+    const changedAt = new Date(fixedNow.getTime() - 10 * 60_000);
+    const reportedAt = new Date(fixedNow.getTime() - 3 * 60_000);
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const expectedClock = `${pad2(changedAt.getHours())}:${pad2(changedAt.getMinutes())}`;
+
+    const project = createNewProject({
+      name: 'Slots & Timestamps',
+      deviceName: 'slots-panel',
+      cols: 4,
+      rows: 4,
+      showHeader: true,
+      theme: 'dark',
+    });
+
+    project.pages[0].tiles = [
+      {
+        id: 't-sensor-swapped',
+        type: 'sensor',
+        entityId: 'sensor.temp',
+        label: 'Patio Temp',
+        icon: 'mdi:thermometer',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          unit: '°C',
+          primaryContent: 'last_changed',
+          badgeContent: 'state',
+          timestampFormat: 'clock',
+        },
+      },
+      {
+        id: 't-toggle-ts',
+        type: 'toggle',
+        entityId: 'light.porch',
+        label: 'Porch',
+        icon: 'mdi:lightbulb',
+        col: 1,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'none',
+          subtitleContent: 'last_reported',
+          timestampFormat: 'relative',
+        },
+      },
+      {
+        id: 't-action-ts',
+        type: 'action',
+        entityId: 'button.restart_zigbee',
+        label: 'Restart Z2M',
+        icon: 'mdi:restart',
+        col: 2,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          badgeContent: 'last_changed',
+          subtitleContent: 'none',
+          timestampFormat: 'relative',
+        },
+      },
+      {
+        id: 't-dimmer-ts',
+        type: 'dimmer',
+        entityId: 'light.strip',
+        label: 'Strip',
+        icon: 'mdi:led-strip-variant',
+        col: 0,
+        row: 1,
+        colSpan: 2,
+        rowSpan: 1,
+        options: {
+          subtitleContent: 'last_updated',
+          timestampFormat: 'relative',
+        },
+      },
+    ];
+
+    const entitiesById = new Map<string, HaCatalogEntity>([
+      [
+        'sensor.temp',
+        {
+          entityId: 'sensor.temp',
+          domain: 'sensor',
+          friendlyName: 'Patio Temp',
+          icon: 'mdi:thermometer',
+          state: '24.5',
+          lastChanged: changedAt.toISOString(),
+          lastUpdated: changedAt.toISOString(),
+          lastReported: reportedAt.toISOString(),
+          attributes: { unitOfMeasurement: '°C' },
+        },
+      ],
+      [
+        'light.porch',
+        {
+          entityId: 'light.porch',
+          domain: 'light',
+          friendlyName: 'Porch',
+          icon: 'mdi:lightbulb',
+          state: 'off',
+          lastChanged: changedAt.toISOString(),
+          lastUpdated: changedAt.toISOString(),
+          lastReported: reportedAt.toISOString(),
+          attributes: { supportedColorModes: ['onoff'] },
+        },
+      ],
+      [
+        'button.restart_zigbee',
+        {
+          entityId: 'button.restart_zigbee',
+          domain: 'button',
+          friendlyName: 'Restart Z2M',
+          icon: 'mdi:restart',
+          state: 'unknown',
+          lastChanged: changedAt.toISOString(),
+          lastUpdated: changedAt.toISOString(),
+          lastReported: reportedAt.toISOString(),
+          attributes: { deviceClass: 'restart' },
+        },
+      ],
+      [
+        'light.strip',
+        {
+          entityId: 'light.strip',
+          domain: 'light',
+          friendlyName: 'Strip',
+          icon: 'mdi:led-strip-variant',
+          state: 'on',
+          lastChanged: changedAt.toISOString(),
+          lastUpdated: reportedAt.toISOString(),
+          lastReported: reportedAt.toISOString(),
+          attributes: { supportedColorModes: ['brightness'], brightnessPercent: 50 },
+        },
+      ],
+    ]);
+
+    await act(async () => {
+      root.render(<StatefulStage project={project} entitiesById={entitiesById} initialTheme="dark" />);
+    });
+
+    const sensorEl = getTileEl(container, 't-sensor-swapped');
+    expect(sensorEl.textContent).toContain('24.5 °C');
+    expect(sensorEl.textContent).toContain(expectedClock);
+    expect(sensorEl.textContent).not.toContain('Sensor');
+
+    const toggleEl = getTileEl(container, 't-toggle-ts');
+    expect(toggleEl.textContent).toContain('3m ago');
+    expect(toggleEl.textContent).not.toContain('Off');
+    expect(toggleEl.textContent).not.toContain('Tap to turn');
+
+    const actionEl = getTileEl(container, 't-action-ts');
+    expect(actionEl.textContent).toContain('10m ago');
+    expect(actionEl.textContent).not.toContain('Button');
+
+    const dimmerEl = getTileEl(container, 't-dimmer-ts');
+    expect(dimmerEl.textContent).toContain('3m ago');
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    // Tapping toggle updates timestamp to Just now
+    await act(async () => {
+      toggleEl.click();
+    });
+    expect(toggleEl.textContent).toContain('Just now');
+
+    // Tapping action briefly shows Activated feedback, then settles to Just now
+    await act(async () => {
+      actionEl.click();
+    });
+    expect(actionEl.textContent).toContain('Activated');
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(actionEl.textContent).toContain('Just now');
+
+    // Dragging dimmer slider updates timestamp to Just now
+    const dimmerSlider = container.querySelector<HTMLElement>(
+      '[role="slider"][aria-label="Strip brightness"]'
+    )!;
+    vi.spyOn(dimmerSlider, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 20,
+      width: 200,
+      height: 20,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    await act(async () => {
+      dimmerSlider.dispatchEvent(createPointerEvent('pointerdown', { clientX: 120 }));
+      dimmerSlider.dispatchEvent(createPointerEvent('pointerup', { clientX: 120 }));
+    });
+    expect(dimmerEl.textContent).toContain('Just now');
+
+    // Advancing timers by 60s advances Just now -> 1m ago
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(toggleEl.textContent).toContain('1m ago');
+
+    // Unavailable fault on hidden badge toggle still surfaces N/A
+    const faultSelect = container.querySelector<HTMLSelectElement>('#sim-unavailable-select')!;
+    await act(async () => {
+      faultSelect.value = 'light.porch';
+      faultSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(toggleEl.textContent).toContain('N/A');
+  });
 });

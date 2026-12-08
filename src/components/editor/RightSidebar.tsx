@@ -16,7 +16,10 @@ import {
   CanvasProject,
   ThemeMode,
   TileInstance,
+  TileOptions,
   TileSizePreset,
+  TileSlotContent,
+  TimestampFormat,
   slugifyDeviceName,
 } from '../../types/project';
 import {
@@ -26,6 +29,7 @@ import {
   resolveResizePlacement,
 } from '../../utils/gridLayout';
 import { downloadPanelYaml } from '../../utils/firmwareExport';
+import { tileUsesTimestamp } from '../../utils/haEntityHelpers';
 import { generatePanelYaml } from '../../utils/yamlGenerator';
 import { MdiIcon } from '../MdiIcon';
 
@@ -102,6 +106,43 @@ export function RightSidebar({
       (tile.entityId?.startsWith('automation.') ?? false);
     const isBinarySensorTile =
       tile.type === 'sensor' && (tile.entityId?.startsWith('binary_sensor.') ?? false);
+    const usesTimestamp = tileUsesTimestamp(tile);
+    const activeTimeFormat: TimestampFormat = tile.options?.timestampFormat ?? 'relative';
+
+    const updateTileOptionField = <K extends keyof TileOptions>(
+      key: K,
+      value: TileOptions[K] | 'default' | undefined,
+      defaultSentinel?: unknown
+    ) => {
+      onUpdateTile(tile.id, (prev) => {
+        const nextOptions: TileOptions = { ...prev.options };
+        if (value === undefined || value === 'default' || value === defaultSentinel) {
+          delete nextOptions[key];
+        } else {
+          nextOptions[key] = value as TileOptions[K];
+        }
+        return {
+          ...prev,
+          options: Object.keys(nextOptions).length > 0 ? nextOptions : undefined,
+        };
+      });
+    };
+
+    const nonSensorBadgeDefaultLabel =
+      tile.type === 'toggle'
+        ? 'State (ON / OFF)'
+        : tile.type === 'dimmer'
+          ? 'Brightness (75% / OFF)'
+          : tile.type === 'cover'
+            ? 'Position (Default)'
+            : 'Action (Run)';
+
+    const nonSensorSubtitleDefaultLabel =
+      tile.type === 'toggle' || tile.type === 'dimmer'
+        ? 'Tap hint (Default)'
+        : tile.type === 'cover'
+          ? 'Position / Controls (Default)'
+          : 'Domain (Scene / Script / Button)';
 
     return (
       <div className="space-y-5">
@@ -478,14 +519,163 @@ export function RightSidebar({
             </div>
           )}
 
-          {!canSwitchLightMode &&
-            !canSwitchAutomationMode &&
-            tile.type !== 'cover' &&
-            (tile.type !== 'sensor' || isBinarySensorTile) && (
-            <p className="text-[11px] text-zinc-500">
-              No extra mode options for this tile type yet.
-            </p>
-          )}
+          {/* Display Content */}
+          <div className="space-y-2.5 border-t border-zinc-800/80 pt-3">
+            <span className="block text-[11px] font-medium text-zinc-300">Display Content</span>
+
+            {tile.type === 'sensor' ? (
+              <>
+                <div>
+                  <label
+                    htmlFor="tile-primary-content-select"
+                    className="block text-[11px] text-zinc-400"
+                  >
+                    Primary value
+                  </label>
+                  <select
+                    id="tile-primary-content-select"
+                    value={tile.options?.primaryContent ?? 'default'}
+                    onChange={(event) =>
+                      updateTileOptionField(
+                        'primaryContent',
+                        event.target.value as TileSlotContent,
+                        'default'
+                      )
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                  >
+                    <option value="default">State (Default)</option>
+                    <option value="last_changed">Last changed</option>
+                    <option value="last_updated">Last updated</option>
+                    <option value="last_reported">Last reported</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="tile-badge-content-select"
+                    className="block text-[11px] text-zinc-400"
+                  >
+                    Top-right label
+                  </label>
+                  <select
+                    id="tile-badge-content-select"
+                    value={tile.options?.badgeContent ?? 'default'}
+                    onChange={(event) =>
+                      updateTileOptionField(
+                        'badgeContent',
+                        event.target.value as TileSlotContent,
+                        'default'
+                      )
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                  >
+                    <option value="default">Category (SENSOR / BINARY)</option>
+                    <option value="state">State</option>
+                    <option value="last_changed">Last changed</option>
+                    <option value="last_updated">Last updated</option>
+                    <option value="last_reported">Last reported</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label
+                    htmlFor="tile-badge-content-select"
+                    className="block text-[11px] text-zinc-400"
+                  >
+                    Top-right badge
+                  </label>
+                  <select
+                    id="tile-badge-content-select"
+                    value={tile.options?.badgeContent ?? 'default'}
+                    onChange={(event) =>
+                      updateTileOptionField(
+                        'badgeContent',
+                        event.target.value as TileSlotContent,
+                        'default'
+                      )
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                  >
+                    <option value="default">{nonSensorBadgeDefaultLabel}</option>
+                    {(tile.type === 'cover' || tile.type === 'action') && (
+                      <option value="state">State</option>
+                    )}
+                    <option value="last_changed">Last changed</option>
+                    <option value="last_updated">Last updated</option>
+                    <option value="last_reported">Last reported</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="tile-subtitle-content-select"
+                    className="block text-[11px] text-zinc-400"
+                  >
+                    Subtitle
+                  </label>
+                  <select
+                    id="tile-subtitle-content-select"
+                    value={tile.options?.subtitleContent ?? 'default'}
+                    onChange={(event) =>
+                      updateTileOptionField(
+                        'subtitleContent',
+                        event.target.value as TileSlotContent,
+                        'default'
+                      )
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                  >
+                    <option value="default">{nonSensorSubtitleDefaultLabel}</option>
+                    <option value="state">State</option>
+                    <option value="last_changed">Last changed</option>
+                    <option value="last_updated">Last updated</option>
+                    <option value="last_reported">Last reported</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {usesTimestamp && (
+              <div className="space-y-1.5 pt-1">
+                <span className="block text-[11px] text-zinc-400">Time format</span>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+                  <button
+                    type="button"
+                    onClick={() => updateTileOptionField('timestampFormat', 'relative', 'relative')}
+                    className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                      activeTimeFormat === 'relative'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Relative (5m ago)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateTileOptionField('timestampFormat', 'clock', 'relative')}
+                    className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                      activeTimeFormat === 'clock'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Clock (14:30)
+                  </button>
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  Preview uses live Home Assistant timestamps; panel firmware tracks state updates
+                  via ha_time.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Delete Tile */}

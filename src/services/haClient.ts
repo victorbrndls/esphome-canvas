@@ -56,6 +56,17 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function normalizeIsoTimestamp(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || Number.isNaN(Date.parse(trimmed))) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 function resolveBrowserOrigin(explicitOrigin?: string): string {
   const candidate =
     explicitOrigin ??
@@ -384,12 +395,19 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
       normalizedAttrs.unitOfMeasurement
     );
 
+  const lastChanged = normalizeIsoTimestamp(raw.last_changed);
+  const lastUpdated = normalizeIsoTimestamp(raw.last_updated);
+  const lastReported = normalizeIsoTimestamp(raw.last_reported);
+
   return {
     entityId,
     domain,
     friendlyName,
     icon,
     state,
+    ...(lastChanged ? { lastChanged } : {}),
+    ...(lastUpdated ? { lastUpdated } : {}),
+    ...(lastReported ? { lastReported } : {}),
     attributes: normalizedAttrs,
   };
 }

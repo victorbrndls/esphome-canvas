@@ -1,3 +1,11 @@
+import type { HaCatalogEntity } from '../data/mockEntities';
+import type {
+  EntityTimestampField,
+  TileInstance,
+  TileSlotContent,
+  TimestampFormat,
+} from '../types/project';
+
 const STATELESS_ACTION_DOMAINS = new Set(['scene', 'button', 'input_button']);
 
 const BINARY_SENSOR_LABELS: Record<string, { onLabel: string; offLabel: string }> = {
@@ -132,4 +140,98 @@ export function formatSensorDisplayValue(
   }
 
   return trimmed;
+}
+
+/**
+ * Returns true if a tile slot content value selects an entity timestamp field.
+ */
+export function isTimestampSlotContent(content?: TileSlotContent): content is EntityTimestampField {
+  return (
+    content === 'last_changed' ||
+    content === 'last_updated' ||
+    content === 'last_reported'
+  );
+}
+
+/**
+ * Returns true when any configurable slot on the tile renders an entity timestamp.
+ */
+export function tileUsesTimestamp(tile: TileInstance): boolean {
+  if (tile.type === 'sensor') {
+    return (
+      isTimestampSlotContent(tile.options?.primaryContent) ||
+      isTimestampSlotContent(tile.options?.badgeContent)
+    );
+  }
+  return (
+    isTimestampSlotContent(tile.options?.subtitleContent) ||
+    isTimestampSlotContent(tile.options?.badgeContent)
+  );
+}
+
+/**
+ * Resolves the Unix epoch milliseconds for a tile's selected timestamp field,
+ * preferring live simulation overrides when present.
+ */
+export function resolveEntityTimestampMs(
+  entity: Pick<HaCatalogEntity, 'lastChanged' | 'lastUpdated' | 'lastReported'> | undefined,
+  field: EntityTimestampField,
+  overrides?: {
+    lastChangedMs?: number | null;
+    lastUpdatedMs?: number | null;
+    lastReportedMs?: number | null;
+  }
+): number | null {
+  const override =
+    field === 'last_changed'
+      ? overrides?.lastChangedMs
+      : field === 'last_updated'
+        ? overrides?.lastUpdatedMs
+        : overrides?.lastReportedMs;
+  if (typeof override === 'number' && Number.isFinite(override)) {
+    return override;
+  }
+
+  const iso =
+    field === 'last_changed'
+      ? entity?.lastChanged
+      : field === 'last_updated'
+        ? (entity?.lastUpdated ?? entity?.lastChanged)
+        : (entity?.lastReported ?? entity?.lastUpdated ?? entity?.lastChanged);
+  if (!iso) {
+    return null;
+  }
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * Formats an epoch timestamp (ms) into either a relative duration ("5m ago")
+ * or a local 24-hour clock string ("14:30").
+ */
+export function formatEntityTimestamp(
+  timestampMs: number | null | undefined,
+  format: TimestampFormat = 'relative',
+  nowMs: number = Date.now()
+): string {
+  if (timestampMs == null || !Number.isFinite(timestampMs) || timestampMs <= 0) {
+    return '—';
+  }
+  if (format === 'clock') {
+    const d = new Date(timestampMs);
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return `${hours}:${minutes}`;
+  }
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSec < 60) {
+    return 'Just now';
+  }
+  if (diffSec < 3600) {
+    return `${Math.floor(diffSec / 60)}m ago`;
+  }
+  if (diffSec < 86400) {
+    return `${Math.floor(diffSec / 3600)}h ago`;
+  }
+  return `${Math.floor(diffSec / 86400)}d ago`;
 }

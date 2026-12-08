@@ -4,11 +4,25 @@ export type ThemeMode = 'light' | 'dark';
 
 export type TileSizePreset = '1x1' | '2x1' | '2x2';
 
+export type EntityTimestampField = 'last_changed' | 'last_updated' | 'last_reported';
+
+export type TileSlotContent =
+  | 'default'
+  | 'state'
+  | EntityTimestampField
+  | 'none';
+
+export type TimestampFormat = 'relative' | 'clock';
+
 export interface TileOptions {
   supportsPosition?: boolean;
   unit?: string;
   deviceClass?: string;
   decimals?: number;
+  primaryContent?: TileSlotContent;
+  subtitleContent?: TileSlotContent;
+  badgeContent?: TileSlotContent;
+  timestampFormat?: TimestampFormat;
 }
 
 export type TileType =
@@ -144,6 +158,15 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
   };
 }
 
+const VALID_TILE_SLOT_CONTENTS = new Set<TileSlotContent>([
+  'default',
+  'state',
+  'last_changed',
+  'last_updated',
+  'last_reported',
+  'none',
+]);
+
 function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
   if (!isPlainRecord(raw)) {
     return undefined;
@@ -165,6 +188,30 @@ function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
     raw.decimals <= 4
   ) {
     clean.decimals = raw.decimals;
+  }
+  if (
+    typeof raw.primaryContent === 'string' &&
+    VALID_TILE_SLOT_CONTENTS.has(raw.primaryContent as TileSlotContent) &&
+    raw.primaryContent !== 'default'
+  ) {
+    clean.primaryContent = raw.primaryContent as TileSlotContent;
+  }
+  if (
+    typeof raw.subtitleContent === 'string' &&
+    VALID_TILE_SLOT_CONTENTS.has(raw.subtitleContent as TileSlotContent) &&
+    raw.subtitleContent !== 'default'
+  ) {
+    clean.subtitleContent = raw.subtitleContent as TileSlotContent;
+  }
+  if (
+    typeof raw.badgeContent === 'string' &&
+    VALID_TILE_SLOT_CONTENTS.has(raw.badgeContent as TileSlotContent) &&
+    raw.badgeContent !== 'default'
+  ) {
+    clean.badgeContent = raw.badgeContent as TileSlotContent;
+  }
+  if (raw.timestampFormat === 'clock') {
+    clean.timestampFormat = 'clock';
   }
   return Object.keys(clean).length > 0 ? clean : undefined;
 }

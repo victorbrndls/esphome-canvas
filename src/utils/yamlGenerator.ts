@@ -18,11 +18,20 @@ import {
   computeTileRect,
   toLvglHex,
 } from '../tokens/designTokens';
-import { CanvasProject, ThemeMode, TileInstance } from '../types/project';
+import {
+  CanvasProject,
+  EntityTimestampField,
+  ThemeMode,
+  TileInstance,
+  TileSlotContent,
+  TimestampFormat,
+} from '../types/project';
 import {
   getBinarySensorStateLabels,
   isStatelessActionEntity,
+  isTimestampSlotContent,
   resolveActionTarget,
+  tileUsesTimestamp,
 } from './haEntityHelpers';
 
 const MDI_WEBFONT_URL =
@@ -183,6 +192,11 @@ interface TileWidgetIds {
   btnOpenId?: string;
   btnStopId?: string;
   btnCloseId?: string;
+  primaryContent: TileSlotContent;
+  subtitleContent: TileSlotContent;
+  badgeContent: TileSlotContent;
+  timestampFormat: TimestampFormat;
+  badgeVisibleOnline: boolean;
 }
 
 interface EntitySubscription {
@@ -195,7 +209,118 @@ interface EntitySubscription {
   hasPositionedCover: boolean;
   coverPosGlobalId?: string;
   coverPosSensorId?: string;
+  tracksTimestamps: boolean;
+  isOfflineExpr: string;
+  hasStateGlobalId?: string;
+  isOfflineGlobalId?: string;
+  prevStateGlobalId?: string;
+  lastChangedGlobalId?: string;
+  lastUpdatedGlobalId?: string;
+  lastReportedGlobalId?: string;
   bindings: TileWidgetIds[];
+}
+
+function getSubscriptionTsGlobalId(
+  sub: EntitySubscription | undefined,
+  field: EntityTimestampField
+): string | undefined {
+  if (!sub) {
+    return undefined;
+  }
+  if (field === 'last_changed') {
+    return sub.lastChangedGlobalId;
+  }
+  if (field === 'last_updated') {
+    return sub.lastUpdatedGlobalId;
+  }
+  return sub.lastReportedGlobalId;
+}
+
+function getBindingTimestampTargets(tw: TileWidgetIds): Array<{
+  labelId: string;
+  field: EntityTimestampField;
+  offlineText: string;
+}> {
+  const targets: Array<{ labelId: string; field: EntityTimestampField; offlineText: string }> = [];
+  if (tw.tile.type === 'sensor') {
+    if (tw.valueLblId && isTimestampSlotContent(tw.primaryContent)) {
+      targets.push({ labelId: tw.valueLblId, field: tw.primaryContent, offlineText: '—' });
+    }
+    if (tw.badgeLblId && isTimestampSlotContent(tw.badgeContent)) {
+      targets.push({ labelId: tw.badgeLblId, field: tw.badgeContent, offlineText: 'N/A' });
+    }
+    return targets;
+  }
+  if (tw.badgeLblId && isTimestampSlotContent(tw.badgeContent)) {
+    targets.push({ labelId: tw.badgeLblId, field: tw.badgeContent, offlineText: 'N/A' });
+  }
+  if (tw.subLblId && isTimestampSlotContent(tw.subtitleContent)) {
+    targets.push({ labelId: tw.subLblId, field: tw.subtitleContent, offlineText: 'Unavailable' });
+  }
+  return targets;
+}
+
+function buildTimestampLambdaBodyLines(
+  tsGlobalId: string,
+  format: TimestampFormat,
+  indentSpaces: number
+): string[] {
+  const pad = ' '.repeat(indentSpaces);
+  if (format === 'clock') {
+    return [
+      `${pad}uint32_t ts = id(${tsGlobalId});`,
+      `${pad}if (ts == 0) return std::string("—");`,
+      `${pad}return esphome::ESPTime::from_epoch_local((time_t) ts).strftime("%H:%M");`,
+    ];
+  }
+  return [
+    `${pad}uint32_t ts = id(${tsGlobalId});`,
+    `${pad}auto now = id(ha_time).now();`,
+    `${pad}if (ts == 0 || !now.is_valid()) return std::string("—");`,
+    `${pad}int64_t diff = (int64_t) now.timestamp - (int64_t) ts;`,
+    `${pad}if (diff < 60) return std::string("Just now");`,
+    `${pad}if (diff < 3600) return std::to_string((int) (diff / 60)) + "m ago";`,
+    `${pad}if (diff < 86400) return std::to_string((int) (diff / 3600)) + "h ago";`,
+    `${pad}return std::to_string((int) (diff / 86400)) + "d ago";`,
+  ];
+}
+
+function buildTimestampRefreshActions(
+  subscriptions: EntitySubscription[],
+  baseIndent: number,
+  filterFields?: ReadonlySet<EntityTimestampField>
+): string[] {
+  const pad = ' '.repeat(baseIndent);
+  const lines: string[] = [];
+
+  for (const sub of subscriptions) {
+    if (!sub.tracksTimestamps || !sub.isOfflineGlobalId) {
+      continue;
+    }
+    for (const tw of sub.bindings) {
+      for (const target of getBindingTimestampTargets(tw)) {
+        if (filterFields && !filterFields.has(target.field)) {
+          continue;
+        }
+        const tsGlobalId = getSubscriptionTsGlobalId(sub, target.field);
+        if (!tsGlobalId) {
+          continue;
+        }
+        lines.push(
+          `${pad}- if:`,
+          `${pad}    condition:`,
+          `${pad}      lambda: 'return !id(${sub.isOfflineGlobalId});'`,
+          `${pad}    then:`,
+          `${pad}      - lvgl.label.update:`,
+          `${pad}          id: ${target.labelId}`,
+          `${pad}          text: !lambda |-`,
+          ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, baseIndent + 12)
+        );
+      }
+    }
+  }
+
+  return lines;
 }
 
 function quoteYamlString(value: string): string {
@@ -237,7 +362,9 @@ function resolveTileFontTokens(tile: TileInstance): {
       iconFontId: isCompact ? MDI_FONT_TOKENS.sm.id : MDI_FONT_TOKENS.md.id,
       labelFontId: INTER_FONT_TOKENS.labelCompact.id,
       padAll: isCompact ? GEOMETRY_TOKENS.tilePadCompactPx : GEOMETRY_TOKENS.tilePadWidePx,
-      iconBoxSize: GEOMETRY_TOKENS.iconBoxCompactPx,
+      iconBoxSize: isCompact
+        ? GEOMETRY_TOKENS.iconBoxSensorPx
+        : GEOMETRY_TOKENS.iconBoxCompactPx,
     };
   }
 
@@ -701,9 +828,50 @@ function buildTileWidgetLines(
     lines.push(`                      action: ${actionName}`);
     lines.push('                      data:');
     lines.push(`                        entity_id: ${quoteYamlString(entityId)}`);
+    if (entitySub?.tracksTimestamps) {
+      const tsAssignLines: string[] = [];
+      if (entitySub.lastChangedGlobalId) {
+        tsAssignLines.push(`                        id(${entitySub.lastChangedGlobalId}) = ts;`);
+      }
+      if (entitySub.lastUpdatedGlobalId) {
+        tsAssignLines.push(`                        id(${entitySub.lastUpdatedGlobalId}) = ts;`);
+      }
+      if (entitySub.lastReportedGlobalId) {
+        tsAssignLines.push(`                        id(${entitySub.lastReportedGlobalId}) = ts;`);
+      }
+      if (tsAssignLines.length > 0) {
+        lines.push(
+          '                  - lambda: |-',
+          '                      auto now = id(ha_time).now();',
+          '                      if (now.is_valid()) {',
+          '                        uint32_t ts = (uint32_t) now.timestamp;',
+          ...tsAssignLines,
+          '                      }',
+          ...buildTimestampRefreshActions([entitySub], 18)
+        );
+      }
+    }
   }
 
   lines.push('                widgets:');
+
+  const badgeWidth = isTimestampSlotContent(tw.badgeContent)
+    ? tw.timestampFormat === 'clock'
+      ? 44
+      : tile.type === 'cover' && isCompact
+        ? 50
+        : 56
+    : tile.type === 'dimmer' && !isCompact
+      ? 40
+      : tile.type === 'cover'
+        ? isCompact
+          ? 34
+          : 44
+        : tile.type === 'action'
+          ? tw.badgeContent === 'state'
+            ? 44
+            : 36
+          : 38;
 
   // Tile type specific inner widgets
   if (tile.type === 'toggle') {
@@ -727,37 +895,48 @@ function buildTileWidgetLines(
       '                  - obj:',
       `                      id: ${tw.badgeBoxId}`,
       '                      align: TOP_RIGHT',
-      '                      width: 38',
+      `                      width: ${badgeWidth}`,
       '                      height: 20',
       `                      styles: ${STYLE_IDS.subpill}`,
       '                      checked:',
       `                        styles: ${STYLE_IDS.amberPill}`,
       '                      clickable: false',
       '                      scrollable: false',
+      ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
       '                      widgets:',
       '                        - label:',
       `                            id: ${tw.badgeLblId}`,
       '                            align: CENTER',
-      '                            text: "OFF"',
+      `                            text: ${isTimestampSlotContent(tw.badgeContent) ? '"—"' : '"OFF"'}`,
       `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
       '                  - label:',
       `                      id: ${tw.titleLblId}`,
       '                      align: BOTTOM_LEFT',
-      '                      y: -14',
+      ...(tw.subLblId ? ['                      y: -14'] : []),
       '                      width: 100%',
       '                      long_mode: DOT',
       `                      text: ${quoteYamlString(tile.label)}`,
       `                      text_font: ${labelFontId}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`,
-      '                  - label:',
-      `                      id: ${tw.subLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      width: 100%',
-      '                      long_mode: DOT',
-      '                      text: "Tap to turn on"',
-      `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      `                      styles: ${STYLE_IDS.textMuted}`
+      `                      styles: ${STYLE_IDS.textPrimary}`
     );
+    if (tw.subLblId) {
+      const initialSub =
+        tw.subtitleContent === 'default'
+          ? 'Tap to turn on'
+          : tw.subtitleContent === 'state'
+            ? 'Off'
+            : '—';
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.subLblId}`,
+        '                      align: BOTTOM_LEFT',
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(initialSub)}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
   } else if (tile.type === 'dimmer' && isCompact) {
     lines.push(
       '                  - obj:',
@@ -779,39 +958,58 @@ function buildTileWidgetLines(
       '                  - obj:',
       `                      id: ${tw.badgeBoxId}`,
       '                      align: TOP_RIGHT',
-      '                      width: 38',
+      `                      width: ${badgeWidth}`,
       '                      height: 20',
       `                      styles: ${STYLE_IDS.subpill}`,
       '                      checked:',
       `                        styles: ${STYLE_IDS.amberPill}`,
       '                      clickable: false',
       '                      scrollable: false',
+      ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
       '                      widgets:',
       '                        - label:',
       `                            id: ${tw.badgeLblId}`,
       '                            align: CENTER',
-      '                            text: "OFF"',
+      `                            text: ${isTimestampSlotContent(tw.badgeContent) ? '"—"' : '"OFF"'}`,
       `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
       '                  - label:',
       `                      id: ${tw.titleLblId}`,
       '                      align: BOTTOM_LEFT',
-      '                      y: -14',
+      ...(tw.subLblId ? ['                      y: -14'] : []),
       '                      width: 100%',
       '                      long_mode: DOT',
       `                      text: ${quoteYamlString(tile.label)}`,
       `                      text_font: ${labelFontId}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`,
-      '                  - label:',
-      `                      id: ${tw.subLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      width: 100%',
-      '                      long_mode: DOT',
-      '                      text: "Tap · Hold dimmer"',
-      `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      `                      styles: ${STYLE_IDS.textMuted}`
+      `                      styles: ${STYLE_IDS.textPrimary}`
     );
+    if (tw.subLblId) {
+      const initialSub =
+        tw.subtitleContent === 'default'
+          ? 'Tap · Hold dimmer'
+          : tw.subtitleContent === 'state'
+            ? 'Off'
+            : '—';
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.subLblId}`,
+        '                      align: BOTTOM_LEFT',
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(initialSub)}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
   } else if (tile.type === 'dimmer') {
-    const subText = isLarge ? 'Large Dimmer' : 'Inline Brightness';
+    const subText =
+      tw.subtitleContent === 'default'
+        ? isLarge
+          ? 'Large Dimmer'
+          : 'Inline Brightness'
+        : tw.subtitleContent === 'state'
+          ? 'Off'
+          : '—';
+    const textColWidth = Math.max(40, rect.width - padAll * 2 - (badgeWidth + 46));
     lines.push(
       '                  - obj:',
       `                      id: ${tw.iconBoxId}`,
@@ -833,37 +1031,44 @@ function buildTileWidgetLines(
       `                      id: ${tw.titleLblId}`,
       '                      align: TOP_LEFT',
       '                      x: 40',
-      '                      y: 0',
-      `                      width: ${Math.max(40, rect.width - padAll * 2 - 86)}`,
+      `                      y: ${tw.subLblId ? 0 : 8}`,
+      `                      width: ${textColWidth}`,
       '                      long_mode: DOT',
       `                      text: ${quoteYamlString(tile.label)}`,
       `                      text_font: ${labelFontId}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`,
-      '                  - label:',
-      `                      id: ${tw.subLblId}`,
-      '                      align: TOP_LEFT',
-      '                      x: 40',
-      '                      y: 16',
-      `                      width: ${Math.max(40, rect.width - padAll * 2 - 86)}`,
-      '                      long_mode: DOT',
-      `                      text: ${quoteYamlString(subText)}`,
-      `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      `                      styles: ${STYLE_IDS.textMuted}`,
+      `                      styles: ${STYLE_IDS.textPrimary}`
+    );
+    if (tw.subLblId) {
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.subLblId}`,
+        '                      align: TOP_LEFT',
+        '                      x: 40',
+        '                      y: 16',
+        `                      width: ${textColWidth}`,
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(subText)}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
+    lines.push(
       '                  - obj:',
       `                      id: ${tw.badgeBoxId}`,
       '                      align: TOP_RIGHT',
-      '                      width: 40',
+      `                      width: ${badgeWidth}`,
       '                      height: 22',
       `                      styles: ${STYLE_IDS.subpill}`,
       '                      checked:',
       `                        styles: ${STYLE_IDS.amberPill}`,
       '                      clickable: false',
       '                      scrollable: false',
+      ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
       '                      widgets:',
       '                        - label:',
       `                            id: ${tw.badgeLblId}`,
       '                            align: CENTER',
-      '                            text: "OFF"',
+      `                            text: ${isTimestampSlotContent(tw.badgeContent) ? '"—"' : '"OFF"'}`,
       `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
       '                  - slider:',
       `                      id: ${tw.sliderId}`,
@@ -891,13 +1096,25 @@ function buildTileWidgetLines(
       '                      disabled:',
       '                        opa: 50%'
     );
-    if (tw.badgeLblId) {
-      lines.push(
-        '                      on_value:',
-        '                        - lvgl.label.update:',
-        `                            id: ${tw.badgeLblId}`,
-        '                            text: !lambda \'int pct = (int) roundf(x); return pct > 0 ? (std::to_string(pct) + "%") : std::string("OFF");\''
-      );
+    const updateBadgeFromSlider =
+      tw.badgeLblId && (tw.badgeContent === 'default' || tw.badgeContent === 'state');
+    const updateSubFromSlider = tw.subLblId && tw.subtitleContent === 'state';
+    if (updateBadgeFromSlider || updateSubFromSlider) {
+      lines.push('                      on_value:');
+      if (updateBadgeFromSlider) {
+        lines.push(
+          '                        - lvgl.label.update:',
+          `                            id: ${tw.badgeLblId}`,
+          '                            text: !lambda \'int pct = (int) roundf(x); return pct > 0 ? (std::to_string(pct) + "%") : std::string("OFF");\''
+        );
+      }
+      if (updateSubFromSlider) {
+        lines.push(
+          '                        - lvgl.label.update:',
+          `                            id: ${tw.subLblId}`,
+          '                            text: !lambda \'int pct = (int) roundf(x); return pct > 0 ? (std::to_string(pct) + "%") : std::string("Off");\''
+        );
+      }
     }
     if (entityId) {
       lines.push(
@@ -911,13 +1128,26 @@ function buildTileWidgetLines(
     }
   } else if (tile.type === 'cover') {
     const supportsPosition = Boolean(tile.options?.supportsPosition);
+    const initialCoverBadge =
+      tw.badgeContent === 'default'
+        ? supportsPosition
+          ? '65%'
+          : 'N/A'
+        : tw.badgeContent === 'state'
+          ? supportsPosition
+            ? '65%'
+            : 'Open'
+          : isTimestampSlotContent(tw.badgeContent)
+            ? '—'
+            : 'N/A';
+
     lines.push(
       '                  - obj:',
       `                      id: ${tw.iconBoxId}`,
       '                      align: TOP_LEFT',
       `                      width: ${iconBoxSize}`,
       `                      height: ${iconBoxSize}`,
-      `                      styles: ${STYLE_IDS.subpill}`,
+      `                      styles: ${supportsPosition ? STYLE_IDS.skyPill : STYLE_IDS.subpill}`,
       '                      clickable: false',
       '                      scrollable: false',
       '                      widgets:',
@@ -925,51 +1155,107 @@ function buildTileWidgetLines(
       `                            id: ${tw.iconLblId}`,
       '                            align: CENTER',
       `                            text: "${normalGlyph}"`,
-      `                            text_font: ${iconFontId}`,
-      '                  - label:',
-      `                      id: ${tw.titleLblId}`,
-      '                      align: TOP_LEFT',
-      '                      x: 34',
-      '                      y: 1',
-      `                      width: ${Math.max(32, rect.width - padAll * 2 - (supportsPosition && isCompact ? 68 : 38))}`,
-      '                      long_mode: DOT',
-      `                      text: ${quoteYamlString(tile.label)}`,
-      `                      text_font: ${labelFontId}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`
+      `                            text_font: ${iconFontId}`
     );
 
-    if (supportsPosition && isCompact && tw.badgeBoxId && tw.badgeLblId) {
+    if (tw.badgeBoxId && tw.badgeLblId) {
       lines.push(
         '                  - obj:',
         `                      id: ${tw.badgeBoxId}`,
         '                      align: TOP_RIGHT',
-        '                      width: 34',
+        `                      width: ${badgeWidth}`,
         '                      height: 18',
-        `                      styles: ${STYLE_IDS.subpill}`,
+        `                      styles: ${supportsPosition ? STYLE_IDS.skyPill : STYLE_IDS.subpill}`,
         '                      clickable: false',
         '                      scrollable: false',
+        ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
         '                      widgets:',
         '                        - label:',
         `                            id: ${tw.badgeLblId}`,
         '                            align: CENTER',
-        '                            text: "65%"',
+        `                            text: ${quoteYamlString(initialCoverBadge)}`,
         `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
       );
     }
 
-    if (!isCompact && tw.subLblId) {
+    if (isCompact) {
       lines.push(
         '                  - label:',
-        `                      id: ${tw.subLblId}`,
+        `                      id: ${tw.titleLblId}`,
+        '                      align: TOP_LEFT',
+        '                      x: 0',
+        `                      y: ${tw.subLblId ? 27 : 32}`,
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        const initialCompactSub =
+          tw.subtitleContent === 'default'
+            ? supportsPosition
+              ? 'Position · 65%'
+              : 'Open / Stop / Close'
+            : tw.subtitleContent === 'state'
+              ? supportsPosition
+                ? '65%'
+                : 'Open'
+              : '—';
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: TOP_LEFT',
+          '                      x: 0',
+          '                      y: 41',
+          '                      width: 100%',
+          '                      long_mode: DOT',
+          `                      text: ${quoteYamlString(initialCompactSub)}`,
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+    } else {
+      const textColWidth = Math.max(
+        40,
+        rect.width - padAll * 2 - (tw.badgeVisibleOnline ? badgeWidth + 42 : 38)
+      );
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
         '                      align: TOP_LEFT',
         '                      x: 34',
-        '                      y: 16',
-        `                      width: ${Math.max(40, rect.width - padAll * 2 - 38)}`,
+        `                      y: ${tw.subLblId ? 1 : 6}`,
+        `                      width: ${textColWidth}`,
         '                      long_mode: DOT',
-        `                      text: ${quoteYamlString(supportsPosition ? 'Position · 65%' : 'Open / Stop / Close')}`,
-        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-        `                      styles: ${STYLE_IDS.textMuted}`
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
       );
+      if (tw.subLblId) {
+        const initialWideSub =
+          tw.subtitleContent === 'default'
+            ? supportsPosition
+              ? 'Position · 65%'
+              : 'Open / Stop / Close'
+            : tw.subtitleContent === 'state'
+              ? supportsPosition
+                ? 'Position · 65%'
+                : 'Open'
+              : '—';
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: TOP_LEFT',
+          '                      x: 34',
+          '                      y: 16',
+          `                      width: ${textColWidth}`,
+          '                      long_mode: DOT',
+          `                      text: ${quoteYamlString(initialWideSub)}`,
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
     }
 
     if (supportsPosition && !isCompact && tw.sliderId) {
@@ -1000,13 +1286,26 @@ function buildTileWidgetLines(
         '                      disabled:',
         '                        opa: 50%'
       );
-      if (tw.subLblId) {
-        lines.push(
-          '                      on_value:',
-          '                        - lvgl.label.update:',
-          `                            id: ${tw.subLblId}`,
-          '                            text: !lambda \'return "Position · " + std::to_string((int) roundf(x)) + "%";\''
-        );
+      const updateSubFromSlider =
+        tw.subLblId && (tw.subtitleContent === 'default' || tw.subtitleContent === 'state');
+      const updateBadgeFromSlider =
+        tw.badgeLblId && (tw.badgeContent === 'default' || tw.badgeContent === 'state');
+      if (updateSubFromSlider || updateBadgeFromSlider) {
+        lines.push('                      on_value:');
+        if (updateSubFromSlider) {
+          lines.push(
+            '                        - lvgl.label.update:',
+            `                            id: ${tw.subLblId}`,
+            '                            text: !lambda \'return "Position · " + std::to_string((int) roundf(x)) + "%";\''
+          );
+        }
+        if (updateBadgeFromSlider) {
+          lines.push(
+            '                        - lvgl.label.update:',
+            `                            id: ${tw.badgeLblId}`,
+            '                            text: !lambda \'return std::to_string((int) roundf(x)) + "%";\''
+          );
+        }
       }
       if (entityId) {
         lines.push(
@@ -1079,6 +1378,10 @@ function buildTileWidgetLines(
   } else if (tile.type === 'sensor') {
     const isBinary = Boolean(entityId?.startsWith('binary_sensor.'));
     const unitText = isBinary ? '' : (tile.options?.unit?.trim() ?? '');
+    const showPrimaryUnit =
+      Boolean(tw.valueLblId) &&
+      Boolean(unitText) &&
+      !isTimestampSlotContent(tw.primaryContent);
     lines.push(
       '                  - obj:',
       `                      id: ${tw.iconBoxId}`,
@@ -1094,31 +1397,51 @@ function buildTileWidgetLines(
       `                            id: ${tw.iconLblId}`,
       '                            align: CENTER',
       `                            text: "${normalGlyph}"`,
-      `                            text_font: ${iconFontId}`,
-      '                  - label:',
-      '                      align: TOP_RIGHT',
-      `                      text: ${isBinary ? '"BINARY"' : '"SENSOR"'}`,
-      `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      `                      styles: ${STYLE_IDS.textMuted}`,
-      '                  - label:',
-      `                      id: ${tw.valueLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      y: -14',
-      `                      width: ${unitText ? '72%' : '100%'}`,
-      '                      long_mode: DOT',
-      '                      text: "—"',
-      `                      text_font: ${INTER_FONT_TOKENS.sensorValue.id}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`
+      `                            text_font: ${iconFontId}`
     );
-    if (unitText) {
+    if (tw.badgeContent === 'default') {
       lines.push(
         '                  - label:',
-        '                      align: BOTTOM_RIGHT',
-        '                      y: -16',
-        `                      text: ${quoteYamlString(unitText)}`,
-        `                      text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
+        '                      align: TOP_RIGHT',
+        `                      text: ${isBinary ? '"BINARY"' : '"SENSOR"'}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
         `                      styles: ${STYLE_IDS.textMuted}`
       );
+    } else if (tw.badgeLblId) {
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.badgeLblId}`,
+        '                      align: TOP_RIGHT',
+        '                      width: 58',
+        '                      long_mode: DOT',
+        '                      text_align: RIGHT',
+        '                      text: "—"',
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
+    if (tw.valueLblId) {
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.valueLblId}`,
+        '                      align: BOTTOM_LEFT',
+        '                      y: -14',
+        `                      width: ${showPrimaryUnit ? '72%' : '100%'}`,
+        '                      long_mode: DOT',
+        '                      text: "—"',
+        `                      text_font: ${INTER_FONT_TOKENS.sensorValue.id}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (showPrimaryUnit) {
+        lines.push(
+          '                  - label:',
+          '                      align: BOTTOM_RIGHT',
+          '                      y: -16',
+          `                      text: ${quoteYamlString(unitText)}`,
+          `                      text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
     }
     lines.push(
       '                  - label:',
@@ -1132,6 +1455,10 @@ function buildTileWidgetLines(
     );
   } else if (tile.type === 'action') {
     const { subtitle: subText } = resolveActionTarget(entityId);
+    const initialActionBadge =
+      tw.badgeContent === 'default' || tw.badgeContent === 'state' ? 'Run' : '—';
+    const initialActionSub =
+      tw.subtitleContent === 'default' || tw.subtitleContent === 'state' ? subText : '—';
     lines.push(
       '                  - obj:',
       `                      id: ${tw.iconBoxId}`,
@@ -1150,38 +1477,112 @@ function buildTileWidgetLines(
       '                  - obj:',
       `                      id: ${tw.badgeBoxId}`,
       '                      align: TOP_RIGHT',
-      '                      width: 36',
+      `                      width: ${badgeWidth}`,
       '                      height: 20',
       `                      styles: ${STYLE_IDS.indigoPill}`,
       '                      clickable: false',
       '                      scrollable: false',
+      ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
       '                      widgets:',
       '                        - label:',
       `                            id: ${tw.badgeLblId}`,
       '                            align: CENTER',
-      '                            text: "Run"',
+      `                            text: ${quoteYamlString(initialActionBadge)}`,
       `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
       '                  - label:',
       `                      id: ${tw.titleLblId}`,
       '                      align: BOTTOM_LEFT',
-      '                      y: -14',
+      ...(tw.subLblId ? ['                      y: -14'] : []),
       '                      width: 100%',
       '                      long_mode: DOT',
       `                      text: ${quoteYamlString(tile.label)}`,
       `                      text_font: ${labelFontId}`,
-      `                      styles: ${STYLE_IDS.textPrimary}`,
-      '                  - label:',
-      `                      id: ${tw.subLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      width: 100%',
-      '                      long_mode: DOT',
-      `                      text: ${quoteYamlString(subText)}`,
-      `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
-      `                      styles: ${STYLE_IDS.textMuted}`
+      `                      styles: ${STYLE_IDS.textPrimary}`
     );
+    if (tw.subLblId) {
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.subLblId}`,
+        '                      align: BOTTOM_LEFT',
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(initialActionSub)}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
   }
 
   return lines;
+}
+
+function buildSensorValueFormatterLines(
+  tw: TileWidgetIds,
+  entityId: string,
+  indentSpaces: number,
+  opts?: { offlineText?: string; appendUnit?: string }
+): string[] {
+  const pad = ' '.repeat(indentSpaces);
+  const offlineText = opts?.offlineText ?? '—';
+  const isBinary = entityId.startsWith('binary_sensor.');
+  if (isBinary) {
+    const { onLabel, offLabel } = getBinarySensorStateLabels(tw.tile.options?.deviceClass);
+    return [
+      `${pad}if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("${escapeCppString(offlineText)}");`,
+      `${pad}if (x == "on") return std::string("${escapeCppString(onLabel)}");`,
+      `${pad}if (x == "off") return std::string("${escapeCppString(offLabel)}");`,
+      `${pad}return x;`,
+    ];
+  }
+
+  const decimals = tw.tile.options?.decimals;
+  const suffix = opts?.appendUnit ? ` + " ${escapeCppString(opts.appendUnit)}"` : '';
+  const returnVal = (expr: string) =>
+    opts?.appendUnit ? `return ${expr}${suffix};` : `return ${expr};`;
+
+  const lines: string[] = [
+    `${pad}if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("${escapeCppString(offlineText)}");`,
+    `${pad}if (x.size() >= 16 && x[4] == '-' && x[7] == '-' && x[10] == 'T') ${returnVal('x.substr(11, 5)')}`,
+    `${pad}char *end = nullptr;`,
+    `${pad}double val = strtod(x.c_str(), &end);`,
+    `${pad}if (end != x.c_str() && *end == '\\0' && std::isfinite(val)) {`,
+  ];
+  if (typeof decimals === 'number') {
+    lines.push(
+      `${pad}  char buf[32];`,
+      `${pad}  snprintf(buf, sizeof(buf), "%.${decimals}f", val);`,
+      `${pad}  ${returnVal('std::string(buf)')}`
+    );
+  } else {
+    lines.push(
+      `${pad}  size_t dot = x.find('.');`,
+      `${pad}  if (dot != std::string::npos && (x.size() - dot - 1) > 2) {`,
+      `${pad}    char buf[32];`,
+      `${pad}    snprintf(buf, sizeof(buf), "%.2f", val);`,
+      `${pad}    std::string out(buf);`,
+      `${pad}    while (!out.empty() && out.back() == '0') out.pop_back();`,
+      `${pad}    if (!out.empty() && out.back() == '.') out.pop_back();`,
+      `${pad}    ${returnVal('out')}`,
+      `${pad}  }`
+    );
+  }
+  lines.push(`${pad}}`, `${pad}${returnVal('x')}`);
+  return lines;
+}
+
+function buildTextSensorBadgeVisibilityLines(
+  badgeBoxId: string,
+  offlineExpr: string
+): string[] {
+  return [
+    '      - if:',
+    '          condition:',
+    `            lambda: 'return ${offlineExpr};'`,
+    '          then:',
+    `            - lvgl.widget.show: ${badgeBoxId}`,
+    '          else:',
+    `            - lvgl.widget.hide: ${badgeBoxId}`,
+  ];
 }
 
 function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): string[] {
@@ -1199,125 +1600,190 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
     lines.push('    internal: true');
     lines.push('    on_value:');
 
-    if (sub.lightOnGlobalId) {
+    if (sub.tracksTimestamps || sub.lightOnGlobalId) {
       lines.push('      - lambda: |-');
-      lines.push(`          id(${sub.lightOnGlobalId}) = (x == "on");`);
+      if (sub.lightOnGlobalId) {
+        lines.push(`          id(${sub.lightOnGlobalId}) = (x == "on");`);
+      }
+      if (sub.tracksTimestamps) {
+        if (sub.lastChangedGlobalId) {
+          lines.push(
+            `          bool changed = !id(${sub.hasStateGlobalId}) || (x != id(${sub.prevStateGlobalId}));`
+          );
+        }
+        lines.push(
+          `          id(${sub.prevStateGlobalId}) = x;`,
+          `          id(${sub.hasStateGlobalId}) = true;`,
+          `          id(${sub.isOfflineGlobalId}) = (${sub.isOfflineExpr});`,
+          '          auto now = id(ha_time).now();',
+          '          if (now.is_valid()) {',
+          '            uint32_t ts = (uint32_t) now.timestamp;'
+        );
+        if (sub.lastChangedGlobalId) {
+          lines.push(
+            `            if (changed || id(${sub.lastChangedGlobalId}) == 0) id(${sub.lastChangedGlobalId}) = ts;`
+          );
+        }
+        if (sub.lastUpdatedGlobalId) {
+          lines.push(`            id(${sub.lastUpdatedGlobalId}) = ts;`);
+        }
+        if (sub.lastReportedGlobalId) {
+          lines.push(`            id(${sub.lastReportedGlobalId}) = ts;`);
+        }
+        lines.push('          }');
+      }
     }
 
     for (const tw of sub.bindings) {
       if (tw.tile.type === 'toggle') {
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
         lines.push(
           '      - lvgl.widget.update:',
           `          id: ${tw.cardId}`,
           '          state:',
           '            checked: !lambda \'return x == "on";\'',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
           '      - lvgl.widget.update:',
           `          id: ${tw.iconBoxId}`,
           '          state:',
           '            checked: !lambda \'return x == "on";\'',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
           '      - lvgl.label.update:',
           `          id: ${tw.iconLblId}`,
-          `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
           '      - lvgl.widget.update:',
           `          id: ${tw.badgeBoxId}`,
           '          state:',
           '            checked: !lambda \'return x == "on";\'',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.label.update:',
-          `          id: ${tw.badgeLblId}`,
-          '          text: !lambda \'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("N/A"); return (x == "on") ? std::string("ON") : std::string("OFF");\'',
-          '      - lvgl.label.update:',
-          `          id: ${tw.subLblId}`,
-          '          text: !lambda \'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("Unavailable"); return (x == "on") ? std::string("Tap to turn off") : std::string("Tap to turn on");\''
+          `            disabled: !lambda 'return ${offlineExpr};'`
         );
-      } else if (tw.tile.type === 'dimmer') {
-        const brightId = sub.brightnessGlobalId!;
-        lines.push(
-          '      - lvgl.widget.update:',
-          `          id: ${tw.cardId}`,
-          '          state:',
-          '            checked: !lambda \'return x == "on";\'',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.widget.update:',
-          `          id: ${tw.iconBoxId}`,
-          '          state:',
-          '            checked: !lambda \'return x == "on";\'',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.label.update:',
-          `          id: ${tw.iconLblId}`,
-          `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
-          '      - lvgl.widget.update:',
-          `          id: ${tw.badgeBoxId}`,
-          '          state:',
-          '            checked: !lambda \'return x == "on";\'',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.label.update:',
-          `          id: ${tw.badgeLblId}`,
-          `          text: !lambda 'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("N/A"); return (x == "on") ? (std::to_string(id(${brightId})) + "%") : std::string("OFF");'`
-        );
-        if (tw.isCompact && tw.subLblId) {
-          lines.push(
-            '      - lvgl.label.update:',
-            `          id: ${tw.subLblId}`,
-            '          text: !lambda \'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("Unavailable") : std::string("Tap · Hold dimmer");\''
-          );
-        } else if (tw.sliderId) {
-          lines.push(
-            '      - lvgl.widget.update:',
-            `          id: ${tw.sliderId}`,
-            '          state:',
-            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-            '      - lvgl.slider.update:',
-            `          id: ${tw.sliderId}`,
-            `          value: !lambda 'return (x == "on") ? id(${brightId}) : 0;'`
-          );
+        if (!tw.badgeVisibleOnline && tw.badgeBoxId) {
+          lines.push(...buildTextSensorBadgeVisibilityLines(tw.badgeBoxId, offlineExpr));
         }
-      } else if (tw.tile.type === 'cover') {
-        const supportsPosition = Boolean(tw.tile.options?.supportsPosition);
-        lines.push(
-          '      - lvgl.widget.update:',
-          `          id: ${tw.cardId}`,
-          '          state:',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.label.update:',
-          `          id: ${tw.iconLblId}`,
-          `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
-          '      - lvgl.widget.update:',
-          `          id: ${tw.btnOpenId}`,
-          '          state:',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.widget.update:',
-          `          id: ${tw.btnStopId}`,
-          '          state:',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-          '      - lvgl.widget.update:',
-          `          id: ${tw.btnCloseId}`,
-          '          state:',
-          '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-        );
         if (tw.badgeLblId) {
-          const posId = sub.coverPosGlobalId!;
-          lines.push(
-            '      - lvgl.label.update:',
-            `          id: ${tw.badgeLblId}`,
-            `          text: !lambda 'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("N/A"); return std::to_string(id(${posId})) + "%";'`
-          );
-        }
-        if (tw.subLblId) {
-          if (supportsPosition && sub.coverPosGlobalId) {
-            const posId = sub.coverPosGlobalId;
+          if (tw.badgeContent === 'none') {
             lines.push(
               '      - lvgl.label.update:',
-              `          id: ${tw.subLblId}`,
-              `          text: !lambda 'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("Unavailable"); return "Position · " + std::to_string(id(${posId})) + "%";'`
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("");'`
+            );
+          } else if (isTimestampSlotContent(tw.badgeContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.badgeContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("N/A");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
             );
           } else {
             lines.push(
               '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return (x == "on") ? std::string("ON") : std::string("OFF");'`
+            );
+          }
+        }
+        if (tw.subLblId) {
+          if (tw.subtitleContent === 'default') {
+            lines.push(
+              '      - lvgl.label.update:',
               `          id: ${tw.subLblId}`,
-              '          text: !lambda \'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("Unavailable") : std::string("Open / Stop / Close");\''
+              `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return (x == "on") ? std::string("Tap to turn off") : std::string("Tap to turn on");'`
+            );
+          } else if (tw.subtitleContent === 'state') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return (x == "on") ? std::string("On") : std::string("Off");'`
+            );
+          } else if (isTimestampSlotContent(tw.subtitleContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.subtitleContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("Unavailable");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          }
+        }
+      } else if (tw.tile.type === 'dimmer') {
+        const brightId = sub.brightnessGlobalId!;
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "on";\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.iconBoxId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "on";\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.badgeBoxId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "on";\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`
+        );
+        if (!tw.badgeVisibleOnline && tw.badgeBoxId) {
+          lines.push(...buildTextSensorBadgeVisibilityLines(tw.badgeBoxId, offlineExpr));
+        }
+        if (tw.badgeLblId) {
+          if (tw.badgeContent === 'none') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("");'`
+            );
+          } else if (isTimestampSlotContent(tw.badgeContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.badgeContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("N/A");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          } else {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return (x == "on") ? (std::to_string(id(${brightId})) + "%") : std::string("OFF");'`
+            );
+          }
+        }
+        if (tw.subLblId) {
+          if (tw.subtitleContent === 'default') {
+            const defaultSubText = tw.isCompact
+              ? 'Tap · Hold dimmer'
+              : tw.isLarge
+                ? 'Large Dimmer'
+                : 'Inline Brightness';
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("Unavailable") : std::string("${defaultSubText}");'`
+            );
+          } else if (tw.subtitleContent === 'state') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return (x == "on") ? (std::to_string(id(${brightId})) + "%") : std::string("Off");'`
+            );
+          } else if (isTimestampSlotContent(tw.subtitleContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.subtitleContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("Unavailable");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
             );
           }
         }
@@ -1326,72 +1792,177 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
             '      - lvgl.widget.update:',
             `          id: ${tw.sliderId}`,
             '          state:',
-            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\''
+            `            disabled: !lambda 'return ${offlineExpr};'`,
+            '      - lvgl.slider.update:',
+            `          id: ${tw.sliderId}`,
+            `          value: !lambda 'return (x == "on") ? id(${brightId}) : 0;'`
+          );
+        }
+      } else if (tw.tile.type === 'cover') {
+        const supportsPosition = Boolean(tw.tile.options?.supportsPosition);
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.btnOpenId}`,
+          '          state:',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.btnStopId}`,
+          '          state:',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.btnCloseId}`,
+          '          state:',
+          `            disabled: !lambda 'return ${offlineExpr};'`
+        );
+        if (!tw.badgeVisibleOnline && tw.badgeBoxId) {
+          lines.push(...buildTextSensorBadgeVisibilityLines(tw.badgeBoxId, offlineExpr));
+        }
+        if (tw.badgeLblId) {
+          if (!tw.badgeVisibleOnline) {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("");'`
+            );
+          } else if (isTimestampSlotContent(tw.badgeContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.badgeContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("N/A");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          } else if (supportsPosition && sub.coverPosGlobalId) {
+            const posId = sub.coverPosGlobalId;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return std::to_string(id(${posId})) + "%";'`
+            );
+          } else {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return (x == "closed") ? std::string("Closed") : std::string("Open");'`
+            );
+          }
+        }
+        if (tw.subLblId) {
+          if (isTimestampSlotContent(tw.subtitleContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.subtitleContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("Unavailable");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          } else if (supportsPosition && sub.coverPosGlobalId) {
+            const posId = sub.coverPosGlobalId;
+            const posExpr =
+              tw.isCompact && tw.subtitleContent === 'state'
+                ? `std::to_string(id(${posId})) + "%"`
+                : `"Position · " + std::to_string(id(${posId})) + "%"`;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return ${posExpr};'`
+            );
+          } else if (tw.subtitleContent === 'state') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return (x == "closed") ? std::string("Closed") : std::string("Open");'`
+            );
+          } else {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("Unavailable") : std::string("Open / Stop / Close");'`
+            );
+          }
+        }
+        if (tw.sliderId) {
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.sliderId}`,
+            '          state:',
+            `            disabled: !lambda 'return ${offlineExpr};'`
           );
         }
       } else if (tw.tile.type === 'sensor') {
         const isBinary = sub.entityId.startsWith('binary_sensor.');
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        const unitText = isBinary ? '' : (tw.tile.options?.unit?.trim() ?? '');
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          `            disabled: !lambda 'return ${offlineExpr};'`
+        );
         if (isBinary) {
-          const { onLabel, offLabel } = getBinarySensorStateLabels(tw.tile.options?.deviceClass);
           lines.push(
-            '      - lvgl.widget.update:',
-            `          id: ${tw.cardId}`,
-            '          state:',
-            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
             '      - lvgl.widget.update:',
             `          id: ${tw.iconBoxId}`,
             '          state:',
             '            checked: !lambda \'return x == "on";\'',
-            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-            '      - lvgl.label.update:',
-            `          id: ${tw.iconLblId}`,
-            `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
-            '      - lvgl.label.update:',
-            `          id: ${tw.valueLblId}`,
-            `          text: !lambda 'if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("—"); if (x == "on") return std::string("${escapeCppString(onLabel)}"); if (x == "off") return std::string("${escapeCppString(offLabel)}"); return x;'`
+            `            disabled: !lambda 'return ${offlineExpr};'`
           );
-        } else {
-          const decimals = tw.tile.options?.decimals;
-          lines.push(
-            '      - lvgl.widget.update:',
-            `          id: ${tw.cardId}`,
-            '          state:',
-            '            disabled: !lambda \'return x == "unavailable" || x == "unknown" || x.empty();\'',
-            '      - lvgl.label.update:',
-            `          id: ${tw.iconLblId}`,
-            `          text: !lambda 'return (x == "unavailable" || x == "unknown" || x.empty()) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
-            '      - lvgl.label.update:',
-            `          id: ${tw.valueLblId}`,
-            '          text: !lambda |-',
-            '            if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("—");',
-            '            if (x.size() >= 16 && x[4] == \'-\' && x[7] == \'-\' && x[10] == \'T\') return x.substr(11, 5);',
-            '            char *end = nullptr;',
-            '            double val = strtod(x.c_str(), &end);',
-            '            if (end != x.c_str() && *end == \'\\0\' && std::isfinite(val)) {'
-          );
-          if (typeof decimals === 'number') {
+        }
+        lines.push(
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`
+        );
+        if (tw.valueLblId) {
+          if (isTimestampSlotContent(tw.primaryContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.primaryContent)!;
             lines.push(
-              '              char buf[32];',
-              `              snprintf(buf, sizeof(buf), "%.${decimals}f", val);`,
-              '              return std::string(buf);'
+              '      - lvgl.label.update:',
+              `          id: ${tw.valueLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("—");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
             );
           } else {
             lines.push(
-              '              size_t dot = x.find(\'.\');',
-              '              if (dot != std::string::npos && (x.size() - dot - 1) > 2) {',
-              '                char buf[32];',
-              '                snprintf(buf, sizeof(buf), "%.2f", val);',
-              '                std::string out(buf);',
-              '                while (!out.empty() && out.back() == \'0\') out.pop_back();',
-              '                if (!out.empty() && out.back() == \'.\') out.pop_back();',
-              '                return out;',
-              '              }'
+              '      - lvgl.label.update:',
+              `          id: ${tw.valueLblId}`,
+              '          text: !lambda |-',
+              ...buildSensorValueFormatterLines(tw, sub.entityId, 12)
             );
           }
-          lines.push(
-            '            }',
-            '            return x;'
-          );
+        }
+        if (tw.badgeLblId) {
+          if (isTimestampSlotContent(tw.badgeContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.badgeContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("N/A");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          } else if (tw.badgeContent === 'state') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              '          text: !lambda |-',
+              ...buildSensorValueFormatterLines(tw, sub.entityId, 12, {
+                offlineText: 'N/A',
+                appendUnit: unitText || undefined,
+              })
+            );
+          }
         }
       } else if (tw.tile.type === 'action') {
         const offlineExpr = isStatelessActionEntity(sub.entityId)
@@ -1405,14 +1976,65 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
           `            disabled: !lambda 'return ${offlineExpr};'`,
           '      - lvgl.label.update:',
           `          id: ${tw.iconLblId}`,
-          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`,
-          '      - lvgl.label.update:',
-          `          id: ${tw.badgeLblId}`,
-          `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("Run");'`,
-          '      - lvgl.label.update:',
-          `          id: ${tw.subLblId}`,
-          `          text: !lambda 'return (${offlineExpr}) ? std::string("Unavailable") : std::string("${escapeCppString(defaultSub)}");'`
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`
         );
+        if (!tw.badgeVisibleOnline && tw.badgeBoxId) {
+          lines.push(...buildTextSensorBadgeVisibilityLines(tw.badgeBoxId, offlineExpr));
+        }
+        if (tw.badgeLblId) {
+          if (tw.badgeContent === 'none') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("");'`
+            );
+          } else if (isTimestampSlotContent(tw.badgeContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.badgeContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("N/A");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          } else if (tw.badgeContent === 'state') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return (x == "unknown" || x == "scening" || x.empty()) ? std::string("Run") : x;'`
+            );
+          } else {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.badgeLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("N/A") : std::string("Run");'`
+            );
+          }
+        }
+        if (tw.subLblId) {
+          if (isTimestampSlotContent(tw.subtitleContent)) {
+            const tsGlobalId = getSubscriptionTsGlobalId(sub, tw.subtitleContent)!;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              '          text: !lambda |-',
+              `            if (${offlineExpr}) return std::string("Unavailable");`,
+              ...buildTimestampLambdaBodyLines(tsGlobalId, tw.timestampFormat, 12)
+            );
+          } else if (tw.subtitleContent === 'state') {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return (x == "unknown" || x == "scening" || x.empty()) ? std::string("${escapeCppString(defaultSub)}") : x;'`
+            );
+          } else {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${tw.subLblId}`,
+              `          text: !lambda 'return (${offlineExpr}) ? std::string("Unavailable") : std::string("${escapeCppString(defaultSub)}");'`
+            );
+          }
+        }
       }
     }
 
@@ -1449,6 +2071,19 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
         const brightId = sub.brightnessGlobalId;
         const onId = sub.lightOnGlobalId;
         const escapedEntity = escapeCppString(sub.entityId);
+        const attrTsLines: string[] = [];
+        if (sub.lastUpdatedGlobalId || sub.lastReportedGlobalId) {
+          attrTsLines.push('                auto now = id(ha_time).now();');
+          attrTsLines.push('                if (now.is_valid()) {');
+          attrTsLines.push('                  uint32_t ts = (uint32_t) now.timestamp;');
+          if (sub.lastUpdatedGlobalId) {
+            attrTsLines.push(`                  id(${sub.lastUpdatedGlobalId}) = ts;`);
+          }
+          if (sub.lastReportedGlobalId) {
+            attrTsLines.push(`                  id(${sub.lastReportedGlobalId}) = ts;`);
+          }
+          attrTsLines.push('                }');
+        }
         lines.push(
           '  - platform: homeassistant',
           `    id: ${sub.brightnessSensorId}`,
@@ -1461,18 +2096,26 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
           "            lambda: 'return std::isfinite(x);'",
           '          then:',
           '            - lambda: |-',
-          `                id(${brightId}) = std::max(0, std::min(100, (int) roundf((x / 255.0f) * 100.0f)));`
+          `                id(${brightId}) = std::max(0, std::min(100, (int) roundf((x / 255.0f) * 100.0f)));`,
+          ...attrTsLines
         );
 
         for (const tw of sub.bindings) {
           if (tw.tile.type !== 'dimmer') {
             continue;
           }
-          if (tw.badgeLblId) {
+          if (tw.badgeLblId && (tw.badgeContent === 'default' || tw.badgeContent === 'state')) {
             lines.push(
               '            - lvgl.label.update:',
               `                id: ${tw.badgeLblId}`,
               `                text: !lambda 'return id(${onId}) ? (std::to_string(id(${brightId})) + "%") : std::string("OFF");'`
+            );
+          }
+          if (tw.subLblId && tw.subtitleContent === 'state') {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${tw.subLblId}`,
+              `                text: !lambda 'return id(${onId}) ? (std::to_string(id(${brightId})) + "%") : std::string("Off");'`
             );
           }
           if (tw.sliderId) {
@@ -1483,6 +2126,13 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
             );
           }
         }
+        lines.push(
+          ...buildTimestampRefreshActions(
+            [sub],
+            12,
+            new Set<EntityTimestampField>(['last_updated', 'last_reported'])
+          )
+        );
 
         lines.push(
           '            - if:',
@@ -1500,6 +2150,19 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
 
       if (sub.hasPositionedCover && sub.coverPosSensorId && sub.coverPosGlobalId) {
         const posId = sub.coverPosGlobalId;
+        const attrTsLines: string[] = [];
+        if (sub.lastUpdatedGlobalId || sub.lastReportedGlobalId) {
+          attrTsLines.push('                auto now = id(ha_time).now();');
+          attrTsLines.push('                if (now.is_valid()) {');
+          attrTsLines.push('                  uint32_t ts = (uint32_t) now.timestamp;');
+          if (sub.lastUpdatedGlobalId) {
+            attrTsLines.push(`                  id(${sub.lastUpdatedGlobalId}) = ts;`);
+          }
+          if (sub.lastReportedGlobalId) {
+            attrTsLines.push(`                  id(${sub.lastReportedGlobalId}) = ts;`);
+          }
+          attrTsLines.push('                }');
+        }
         lines.push(
           '  - platform: homeassistant',
           `    id: ${sub.coverPosSensorId}`,
@@ -1512,25 +2175,30 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
           "            lambda: 'return std::isfinite(x);'",
           '          then:',
           '            - lambda: |-',
-          `                id(${posId}) = std::max(0, std::min(100, (int) roundf(x)));`
+          `                id(${posId}) = std::max(0, std::min(100, (int) roundf(x)));`,
+          ...attrTsLines
         );
 
         for (const tw of sub.bindings) {
           if (tw.tile.type !== 'cover' || !tw.tile.options?.supportsPosition) {
             continue;
           }
-          if (tw.badgeLblId) {
+          if (tw.badgeLblId && (tw.badgeContent === 'default' || tw.badgeContent === 'state')) {
             lines.push(
               '            - lvgl.label.update:',
               `                id: ${tw.badgeLblId}`,
               `                text: !lambda 'return std::to_string(id(${posId})) + "%";'`
             );
           }
-          if (tw.subLblId) {
+          if (tw.subLblId && (tw.subtitleContent === 'default' || tw.subtitleContent === 'state')) {
+            const posExpr =
+              tw.isCompact && tw.subtitleContent === 'state'
+                ? `std::to_string(id(${posId})) + "%"`
+                : `"Position · " + std::to_string(id(${posId})) + "%"`;
             lines.push(
               '            - lvgl.label.update:',
               `                id: ${tw.subLblId}`,
-              `                text: !lambda 'return "Position · " + std::to_string(id(${posId})) + "%";'`
+              `                text: !lambda 'return ${posExpr};'`
             );
           }
           if (tw.sliderId) {
@@ -1541,6 +2209,13 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
             );
           }
         }
+        lines.push(
+          ...buildTimestampRefreshActions(
+            [sub],
+            12,
+            new Set<EntityTimestampField>(['last_updated', 'last_reported'])
+          )
+        );
       }
     }
   }
@@ -1605,6 +2280,17 @@ export function generatePanelYaml(project: CanvasProject): string {
       const isLarge = tile.colSpan === 2 && tile.rowSpan === 2;
       const tileTag = tile.id || tile.label || tile.type;
 
+      const primaryContent: TileSlotContent = tile.options?.primaryContent ?? 'default';
+      const subtitleContent: TileSlotContent = tile.options?.subtitleContent ?? 'default';
+      const badgeContent: TileSlotContent = tile.options?.badgeContent ?? 'default';
+      const timestampFormat: TimestampFormat = tile.options?.timestampFormat ?? 'relative';
+      const supportsPosition = Boolean(tile.options?.supportsPosition);
+
+      const badgeVisibleOnline =
+        tile.type === 'cover'
+          ? badgeContent !== 'none' && (badgeContent !== 'default' || supportsPosition)
+          : badgeContent !== 'none';
+
       const tw: TileWidgetIds = {
         tile,
         isCompact,
@@ -1620,37 +2306,43 @@ export function generatePanelYaml(project: CanvasProject): string {
         iconBoxId: registry.allocate('icon_box', tileTag),
         iconLblId: registry.allocate('icon_lbl', tileTag),
         titleLblId: registry.allocate('title_lbl', tileTag),
+        primaryContent,
+        subtitleContent,
+        badgeContent,
+        timestampFormat,
+        badgeVisibleOnline,
       };
 
       if (tile.type === 'toggle' || tile.type === 'dimmer' || tile.type === 'action') {
         tw.badgeBoxId = registry.allocate('badge_box', tileTag);
         tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
-      }
-
-      if (tile.type === 'toggle' || tile.type === 'action') {
-        tw.subLblId = registry.allocate('sub_lbl', tileTag);
-      } else if (tile.type === 'dimmer') {
-        tw.subLblId = registry.allocate('sub_lbl', tileTag);
-        if (!isCompact) {
+        if (subtitleContent !== 'none') {
+          tw.subLblId = registry.allocate('sub_lbl', tileTag);
+        }
+        if (tile.type === 'dimmer' && !isCompact) {
           tw.sliderId = registry.allocate('slider', tileTag);
         }
       } else if (tile.type === 'cover') {
-        const supportsPosition = Boolean(tile.options?.supportsPosition);
-        if (supportsPosition && isCompact) {
-          tw.badgeBoxId = registry.allocate('badge_box', tileTag);
-          tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
-        }
-        if (!isCompact) {
+        tw.badgeBoxId = registry.allocate('badge_box', tileTag);
+        tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
+        const showCoverSubtitle =
+          subtitleContent === 'default' ? !isCompact : subtitleContent !== 'none';
+        if (showCoverSubtitle) {
           tw.subLblId = registry.allocate('sub_lbl', tileTag);
-          if (supportsPosition) {
-            tw.sliderId = registry.allocate('slider', tileTag);
-          }
+        }
+        if (supportsPosition && !isCompact) {
+          tw.sliderId = registry.allocate('slider', tileTag);
         }
         tw.btnOpenId = registry.allocate('btn_open', tileTag);
         tw.btnStopId = registry.allocate('btn_stop', tileTag);
         tw.btnCloseId = registry.allocate('btn_close', tileTag);
       } else if (tile.type === 'sensor') {
-        tw.valueLblId = registry.allocate('val_lbl', tileTag);
+        if (primaryContent !== 'none') {
+          tw.valueLblId = registry.allocate('val_lbl', tileTag);
+        }
+        if (badgeContent !== 'default' && badgeContent !== 'none') {
+          tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
+        }
       }
 
       widgetsForPage.push(tw);
@@ -1665,6 +2357,10 @@ export function generatePanelYaml(project: CanvasProject): string {
             stateSensorId: registry.allocate('ha_state', entityId),
             hasDimmer: false,
             hasPositionedCover: false,
+            tracksTimestamps: false,
+            isOfflineExpr: isStatelessActionEntity(entityId)
+              ? 'x == "unavailable"'
+              : 'x == "unavailable" || x == "unknown" || x.empty()',
             bindings: [],
           };
           subscriptionsByEntity.set(entityId, sub);
@@ -1677,10 +2373,31 @@ export function generatePanelYaml(project: CanvasProject): string {
           sub.lightOnGlobalId = registry.allocate('light_on', entityId);
           sub.brightnessSensorId = registry.allocate('ha_bright', entityId);
         }
-        if (tile.type === 'cover' && tile.options?.supportsPosition && !sub.hasPositionedCover) {
+        if (tile.type === 'cover' && supportsPosition && !sub.hasPositionedCover) {
           sub.hasPositionedCover = true;
           sub.coverPosGlobalId = registry.allocate('cover_pos', entityId);
           sub.coverPosSensorId = registry.allocate('ha_pos', entityId);
+        }
+        if (tileUsesTimestamp(tile)) {
+          if (!sub.tracksTimestamps) {
+            sub.tracksTimestamps = true;
+            sub.hasStateGlobalId = registry.allocate('has_state', entityId);
+            sub.isOfflineGlobalId = registry.allocate('is_offline', entityId);
+            sub.prevStateGlobalId = registry.allocate('prev_state', entityId);
+          }
+          const usedFields = new Set<EntityTimestampField>();
+          for (const target of getBindingTimestampTargets(tw)) {
+            usedFields.add(target.field);
+          }
+          if (usedFields.has('last_changed') && !sub.lastChangedGlobalId) {
+            sub.lastChangedGlobalId = registry.allocate('ts_chg', entityId);
+          }
+          if (usedFields.has('last_updated') && !sub.lastUpdatedGlobalId) {
+            sub.lastUpdatedGlobalId = registry.allocate('ts_upd', entityId);
+          }
+          if (usedFields.has('last_reported') && !sub.lastReportedGlobalId) {
+            sub.lastReportedGlobalId = registry.allocate('ts_rep', entityId);
+          }
         }
       }
     }
@@ -1753,26 +2470,64 @@ export function generatePanelYaml(project: CanvasProject): string {
     '          transition_length: 0s'
   );
 
-  if (project.showHeader) {
+  const hasTimestampTiles = subscriptions.some((sub) => sub.tracksTimestamps);
+  if (project.showHeader || hasTimestampTiles) {
+    const buildTimeHandlerLines = (actionIndent: number): string[] => {
+      const pad = ' '.repeat(actionIndent);
+      const result: string[] = [];
+      if (project.showHeader) {
+        result.push(
+          `${pad}- lvgl.label.update:`,
+          `${pad}    id: header_clock_label`,
+          `${pad}    text: !lambda |-`,
+          `${pad}      auto now = id(ha_time).now();`,
+          `${pad}      return now.is_valid() ? now.strftime("%H:%M") : std::string("--:--");`
+        );
+      }
+      if (hasTimestampTiles) {
+        const backfillLines: string[] = [];
+        for (const sub of subscriptions) {
+          if (!sub.tracksTimestamps || !sub.hasStateGlobalId) {
+            continue;
+          }
+          for (const tsGlobalId of [
+            sub.lastChangedGlobalId,
+            sub.lastUpdatedGlobalId,
+            sub.lastReportedGlobalId,
+          ]) {
+            if (tsGlobalId) {
+              backfillLines.push(
+                `${pad}        if (id(${sub.hasStateGlobalId}) && id(${tsGlobalId}) == 0) id(${tsGlobalId}) = ts;`
+              );
+            }
+          }
+        }
+        if (backfillLines.length > 0) {
+          result.push(
+            `${pad}- lambda: |-`,
+            `${pad}    auto now = id(ha_time).now();`,
+            `${pad}    if (now.is_valid()) {`,
+            `${pad}      uint32_t ts = (uint32_t) now.timestamp;`,
+            ...backfillLines,
+            `${pad}    }`
+          );
+        }
+        result.push(...buildTimestampRefreshActions(subscriptions, actionIndent));
+      }
+      return result;
+    };
+
     lines.push(
       '',
       'time:',
       '  - platform: homeassistant',
       '    id: ha_time',
       '    on_time_sync:',
-      '      - lvgl.label.update:',
-      '          id: header_clock_label',
-      '          text: !lambda |-',
-      '            auto now = id(ha_time).now();',
-      '            return now.is_valid() ? now.strftime("%H:%M") : std::string("--:--");',
+      ...buildTimeHandlerLines(6),
       '    on_time:',
       '      - seconds: 0',
       '        then:',
-      '          - lvgl.label.update:',
-      '              id: header_clock_label',
-      '              text: !lambda |-',
-      '                auto now = id(ha_time).now();',
-      '                return now.is_valid() ? now.strftime("%H:%M") : std::string("--:--");'
+      ...buildTimeHandlerLines(10)
     );
   }
 
@@ -1910,6 +2665,36 @@ export function generatePanelYaml(project: CanvasProject): string {
         '    restore_value: false',
         "    initial_value: '65'"
       );
+    }
+    if (sub.tracksTimestamps && sub.hasStateGlobalId && sub.isOfflineGlobalId && sub.prevStateGlobalId) {
+      lines.push(
+        `  - id: ${sub.hasStateGlobalId}`,
+        '    type: bool',
+        '    restore_value: false',
+        "    initial_value: 'false'",
+        `  - id: ${sub.isOfflineGlobalId}`,
+        '    type: bool',
+        '    restore_value: false',
+        "    initial_value: 'true'",
+        `  - id: ${sub.prevStateGlobalId}`,
+        '    type: std::string',
+        '    restore_value: false',
+        "    initial_value: '\"\"'"
+      );
+      for (const tsGlobalId of [
+        sub.lastChangedGlobalId,
+        sub.lastUpdatedGlobalId,
+        sub.lastReportedGlobalId,
+      ]) {
+        if (tsGlobalId) {
+          lines.push(
+            `  - id: ${tsGlobalId}`,
+            '    type: uint32_t',
+            '    restore_value: false',
+            "    initial_value: '0'"
+          );
+        }
+      }
     }
   }
 
