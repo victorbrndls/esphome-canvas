@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   mdiCheck,
   mdiCodeTags,
   mdiContentCopy,
   mdiDownload,
+  mdiRefresh,
   mdiTrashCanOutline,
   mdiTuneVariant,
   mdiWeatherNight,
@@ -12,6 +13,7 @@ import {
 import { CURATED_MDI_ICONS, resolveMdiPath } from '../../data/mdiIcons';
 import { HaCatalogEntity, MOCK_HA_ENTITIES } from '../../data/mockEntities';
 import {
+  ApiEncryptionMode,
   CanvasProject,
   ThemeMode,
   TileInstance,
@@ -21,6 +23,13 @@ import {
   TimestampFormat,
   slugifyDeviceName,
 } from '../../types/project';
+import {
+  generateApiEncryptionKey,
+  isValidBase64NoiseKey,
+  normalizeNoiseKeyInput,
+  parseSecretNameInput,
+  sanitizeSecretName,
+} from '../../utils/encryptionKey';
 import {
   TILE_SIZE_OPTIONS,
   getMinimumGridForTiles,
@@ -77,6 +86,19 @@ export function RightSidebar({
   const [copiedYaml, setCopiedYaml] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState<string | null>(null);
   const [deviceDraft, setDeviceDraft] = useState<string | null>(null);
+  const [encryptionKeyDraft, setEncryptionKeyDraft] = useState<string | null>(null);
+  const [encryptionKeyError, setEncryptionKeyError] = useState<string | null>(null);
+  const [secretNameDraft, setSecretNameDraft] = useState<string | null>(null);
+  const [copiedEncryptionKey, setCopiedEncryptionKey] = useState(false);
+
+  useEffect(() => {
+    setProjectNameDraft(null);
+    setDeviceDraft(null);
+    setEncryptionKeyDraft(null);
+    setEncryptionKeyError(null);
+    setSecretNameDraft(null);
+    setCopiedEncryptionKey(false);
+  }, [project.id]);
 
   const liveYaml = useMemo(() => generatePanelYaml(project), [project]);
   const { minCols, minRows } = useMemo(() => getMinimumGridForTiles(tiles), [tiles]);
@@ -86,6 +108,16 @@ export function RightSidebar({
       await navigator.clipboard.writeText(liveYaml);
       setCopiedYaml(true);
       window.setTimeout(() => setCopiedYaml(false), 1800);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
+  };
+
+  const handleCopyEncryptionKey = async () => {
+    try {
+      await navigator.clipboard.writeText(project.apiEncryptionKey);
+      setCopiedEncryptionKey(true);
+      window.setTimeout(() => setCopiedEncryptionKey(false), 1800);
     } catch {
       // Clipboard API unavailable in restricted contexts
     }
@@ -773,6 +805,219 @@ export function RightSidebar({
           <p className="stitch-mono mt-1.5 text-[10px] text-[#f2f3f5]/48">
             Host: {slugifyDeviceName(deviceDraft ?? project.deviceName)}.local
           </p>
+        </div>
+
+        {/* API & OTA Encryption */}
+        <div>
+          <span className="block text-xs font-medium text-[#f2f3f5]/82">
+            API &amp; OTA Encryption
+          </span>
+          <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+            {(
+              [
+                { mode: 'inline', label: 'Inline Key' },
+                { mode: 'secret', label: '!secret' },
+                { mode: 'none', label: 'Off' },
+              ] as Array<{ mode: ApiEncryptionMode; label: string }>
+            ).map(({ mode, label }) => {
+              const active = project.apiEncryptionMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setEncryptionKeyDraft(null);
+                    setEncryptionKeyError(null);
+                    setSecretNameDraft(null);
+                    onUpdateProject((prev) => ({
+                      ...prev,
+                      apiEncryptionMode: mode,
+                      ...(mode === 'none' ? { otaAllowPlaintextUpload: undefined } : {}),
+                    }));
+                  }}
+                  className={`rounded-full py-1.5 text-xs font-medium transition ${
+                    active
+                      ? 'bg-[#f2f3f5] text-[#07060c]'
+                      : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {project.apiEncryptionMode === 'inline' && (
+            <div className="mt-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="settings-encryption-key"
+                  className="text-[11px] text-[#f2f3f5]/65"
+                >
+                  Noise Key (32-byte Base64)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyEncryptionKey}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[10px] font-medium text-[#f2f3f5]/85 transition hover:border-white/25 hover:bg-[#222631] hover:text-white"
+                  >
+                    <MdiIcon path={copiedEncryptionKey ? mdiCheck : mdiContentCopy} size={12} />
+                    {copiedEncryptionKey ? 'Copied' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextKey = generateApiEncryptionKey();
+                      setEncryptionKeyDraft(null);
+                      setEncryptionKeyError(null);
+                      onUpdateProject((prev) => ({ ...prev, apiEncryptionKey: nextKey }));
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[10px] font-medium text-[#f2f3f5]/85 transition hover:border-white/25 hover:bg-[#222631] hover:text-white"
+                  >
+                    <MdiIcon path={mdiRefresh} size={12} />
+                    Regenerate
+                  </button>
+                </div>
+              </div>
+
+              <input
+                id="settings-encryption-key"
+                type="text"
+                value={encryptionKeyDraft ?? project.apiEncryptionKey}
+                onChange={(event) => {
+                  const rawVal = event.target.value;
+                  if (/^!secret\s+/i.test(rawVal.trim())) {
+                    const parsedSecret = parseSecretNameInput(rawVal);
+                    if (parsedSecret) {
+                      setEncryptionKeyDraft(null);
+                      setEncryptionKeyError(null);
+                      setSecretNameDraft(null);
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        apiEncryptionMode: 'secret',
+                        apiEncryptionSecretName: parsedSecret,
+                      }));
+                      return;
+                    }
+                  }
+
+                  if (isValidBase64NoiseKey(rawVal)) {
+                    const normalized = normalizeNoiseKeyInput(rawVal);
+                    setEncryptionKeyDraft(normalized);
+                    setEncryptionKeyError(null);
+                    onUpdateProject((prev) => ({ ...prev, apiEncryptionKey: normalized }));
+                  } else {
+                    setEncryptionKeyDraft(rawVal);
+                    setEncryptionKeyError(
+                      'Enter a valid 32-byte Base64 key (44 characters ending in =).'
+                    );
+                  }
+                }}
+                onBlur={() => {
+                  if (encryptionKeyDraft === null) {
+                    return;
+                  }
+                  if (!encryptionKeyDraft.trim()) {
+                    setEncryptionKeyDraft(null);
+                    setEncryptionKeyError(null);
+                    return;
+                  }
+                  if (isValidBase64NoiseKey(encryptionKeyDraft)) {
+                    const normalized = normalizeNoiseKeyInput(encryptionKeyDraft);
+                    setEncryptionKeyDraft(null);
+                    setEncryptionKeyError(null);
+                    onUpdateProject((prev) => ({ ...prev, apiEncryptionKey: normalized }));
+                  }
+                }}
+                className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+              />
+              {encryptionKeyError ? (
+                <p className="mt-1.5 text-[11px] text-rose-300">{encryptionKeyError}</p>
+              ) : (
+                <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
+                  Secures Home Assistant Native API and Wi-Fi OTA updates with one key. Paste your
+                  existing key if this panel is already paired.
+                </p>
+              )}
+            </div>
+          )}
+
+          {project.apiEncryptionMode === 'secret' && (
+            <div className="mt-2.5">
+              <label
+                htmlFor="settings-encryption-secret"
+                className="block text-[11px] text-[#f2f3f5]/65"
+              >
+                Secret Name (secrets.yaml)
+              </label>
+              <input
+                id="settings-encryption-secret"
+                type="text"
+                value={secretNameDraft ?? project.apiEncryptionSecretName}
+                onChange={(event) => {
+                  const nextVal = event.target.value;
+                  setSecretNameDraft(nextVal);
+                  const parsed = parseSecretNameInput(nextVal);
+                  if (parsed) {
+                    onUpdateProject((prev) => ({ ...prev, apiEncryptionSecretName: parsed }));
+                  }
+                }}
+                onBlur={() => {
+                  const sanitized = sanitizeSecretName(
+                    secretNameDraft ?? project.apiEncryptionSecretName
+                  );
+                  setSecretNameDraft(null);
+                  onUpdateProject((prev) => ({ ...prev, apiEncryptionSecretName: sanitized }));
+                }}
+                className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+              />
+              <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
+                References{' '}
+                <code className="stitch-mono text-[#f2f3f5]/72">
+                  !secret {project.apiEncryptionSecretName}
+                </code>{' '}
+                in panel.yaml and writes a generated key to secrets.yaml.example in the ZIP export.
+              </p>
+            </div>
+          )}
+
+          {project.apiEncryptionMode === 'none' && (
+            <p className="mt-2 text-[10px] leading-relaxed text-[#f2f3f5]/48">
+              Leaves Native API and OTA unencrypted. Home Assistant will ask to confirm unencrypted
+              connections if this panel previously used a key.
+            </p>
+          )}
+
+          {project.apiEncryptionMode !== 'none' && (
+            <label
+              htmlFor="settings-ota-plaintext-migration"
+              className="mt-2.5 flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#181b22] px-3 py-2.5 text-xs text-[#f2f3f5]"
+            >
+              <span>
+                <span className="block font-medium text-[#f2f3f5]">
+                  Allow one-time plaintext OTA migration
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-relaxed text-[#f2f3f5]/52">
+                  Adds <code className="stitch-mono">allow_plaintext_upload: true</code> so an
+                  unencrypted panel can receive its first encrypted OTA update over Wi-Fi. Turn off
+                  after flashing.
+                </span>
+              </span>
+              <input
+                id="settings-ota-plaintext-migration"
+                type="checkbox"
+                checked={Boolean(project.otaAllowPlaintextUpload)}
+                onChange={(event) =>
+                  onUpdateProject((prev) => ({
+                    ...prev,
+                    otaAllowPlaintextUpload: event.target.checked ? true : undefined,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c74ff]"
+              />
+            </label>
+          )}
         </div>
 
         {/* Grid Size */}

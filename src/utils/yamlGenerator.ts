@@ -33,6 +33,12 @@ import {
   resolveActionTarget,
   tileUsesTimestamp,
 } from './haEntityHelpers';
+import {
+  generateApiEncryptionKey,
+  isValidBase64NoiseKey,
+  normalizeNoiseKeyInput,
+  sanitizeSecretName,
+} from './encryptionKey';
 
 const MDI_WEBFONT_URL =
   'https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf';
@@ -2410,6 +2416,19 @@ export function generatePanelYaml(project: CanvasProject): string {
     allTileWidgets
   );
 
+  const encryptionMode = project.apiEncryptionMode ?? 'inline';
+  const isEncrypted = encryptionMode !== 'none';
+  const apiLines: string[] = ['api:'];
+  if (encryptionMode === 'inline') {
+    const resolvedKey = isValidBase64NoiseKey(project.apiEncryptionKey)
+      ? normalizeNoiseKeyInput(project.apiEncryptionKey)
+      : generateApiEncryptionKey();
+    apiLines.push('  encryption:', `    key: ${quoteYamlString(resolvedKey)}`);
+  } else if (encryptionMode === 'secret') {
+    const secretName = sanitizeSecretName(project.apiEncryptionSecretName);
+    apiLines.push('  encryption:', `    key: !secret ${secretName}`);
+  }
+
   const lines: string[] = [
     '# ============================================================================',
     `# ESPHome Canvas — ${board.name} (${board.model})`,
@@ -2443,8 +2462,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     '  ssid: !secret wifi_ssid',
     '  password: !secret wifi_password',
     '',
-    'api:',
-    '  encryption: {}',
+    ...apiLines,
   ];
 
   if (project.showHeader) {
@@ -2460,15 +2478,20 @@ export function generatePanelYaml(project: CanvasProject): string {
     );
   }
 
-  lines.push(
-    '',
-    'ota:',
-    '  - platform: esphome',
+  const otaLines: string[] = ['', 'ota:', '  - platform: esphome'];
+  if (isEncrypted) {
+    otaLines.push('    encryption:');
+    if (project.otaAllowPlaintextUpload) {
+      otaLines.push('    allow_plaintext_upload: true');
+    }
+  }
+  otaLines.push(
     '    on_begin:',
     '      - light.turn_off:',
     '          id: display_backlight',
     '          transition_length: 0s'
   );
+  lines.push(...otaLines);
 
   const hasTimestampTiles = subscriptions.some((sub) => sub.tracksTimestamps);
   if (project.showHeader || hasTimestampTiles) {

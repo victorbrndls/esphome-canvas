@@ -1,5 +1,11 @@
 import { slugifyProjectName } from '../storage/projectStorage';
 import { CanvasProject } from '../types/project';
+import {
+  generateApiEncryptionKey,
+  isValidBase64NoiseKey,
+  normalizeNoiseKeyInput,
+  sanitizeSecretName,
+} from './encryptionKey';
 import { generatePanelYaml } from './yamlGenerator';
 import { createZipArchive } from './zipArchive';
 
@@ -10,17 +16,30 @@ export const SECRETS_EXAMPLE_FILENAME = 'secrets.yaml.example';
  * Generates a template `secrets.yaml.example` matching the `!secret` keys referenced
  * in `panel.yaml`. Never includes Home Assistant URLs or access tokens.
  */
-export function generateSecretsYamlExample(): string {
-  return [
+export function generateSecretsYamlExample(project?: CanvasProject): string {
+  const usesSecretEncryption = project?.apiEncryptionMode === 'secret';
+  const lines = [
     '# ESPHome Secrets Template',
     '# 1. Copy or rename this file to secrets.yaml in the same folder as panel.yaml.',
-    '# 2. Replace the placeholder values below with your 2.4 GHz Wi-Fi credentials.',
+    usesSecretEncryption
+      ? '# 2. Replace the placeholder Wi-Fi credentials below (and keep or update the generated API encryption key).'
+      : '# 2. Replace the placeholder values below with your 2.4 GHz Wi-Fi credentials.',
     '# 3. Keep secrets.yaml private and out of version control.',
     '',
     'wifi_ssid: "YOUR_WIFI_SSID"',
     'wifi_password: "YOUR_WIFI_PASSWORD"',
-    '',
-  ].join('\n');
+  ];
+
+  if (usesSecretEncryption && project) {
+    const secretName = sanitizeSecretName(project.apiEncryptionSecretName);
+    const key = isValidBase64NoiseKey(project.apiEncryptionKey)
+      ? normalizeNoiseKeyInput(project.apiEncryptionKey)
+      : generateApiEncryptionKey();
+    lines.push(`${secretName}: "${key}"`);
+  }
+
+  lines.push('');
+  return lines.join('\n');
 }
 
 export function getFirmwareZipFilename(project: CanvasProject): string {
@@ -32,7 +51,7 @@ export function getFirmwareZipFilename(project: CanvasProject): string {
  */
 export async function createFirmwareZipBytes(project: CanvasProject): Promise<Uint8Array> {
   const panelYaml = generatePanelYaml(project);
-  const secretsExample = generateSecretsYamlExample();
+  const secretsExample = generateSecretsYamlExample(project);
 
   return createZipArchive([
     { path: PANEL_YAML_FILENAME, data: panelYaml },

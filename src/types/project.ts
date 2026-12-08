@@ -1,6 +1,16 @@
+import {
+  DEFAULT_API_ENCRYPTION_SECRET_NAME,
+  generateApiEncryptionKey,
+  isValidBase64NoiseKey,
+  normalizeNoiseKeyInput,
+  sanitizeSecretName,
+} from '../utils/encryptionKey';
+
 export const SCHEMA_VERSION = 1 as const;
 
 export type ThemeMode = 'light' | 'dark';
+
+export type ApiEncryptionMode = 'inline' | 'secret' | 'none';
 
 export type TileSizePreset = '1x1' | '2x1' | '2x2';
 
@@ -64,6 +74,10 @@ export interface CanvasProject {
   showHeader: boolean;
   theme: ThemeMode;
   sleepTimeoutSeconds: number;
+  apiEncryptionMode: ApiEncryptionMode;
+  apiEncryptionKey: string;
+  apiEncryptionSecretName: string;
+  otaAllowPlaintextUpload?: boolean;
   pages: PanelPage[];
   createdAt: string;
   updatedAt: string;
@@ -78,6 +92,10 @@ export interface CreateNewProjectParams {
   showHeader?: boolean;
   theme?: ThemeMode;
   sleepTimeoutSeconds?: number;
+  apiEncryptionMode?: ApiEncryptionMode;
+  apiEncryptionKey?: string;
+  apiEncryptionSecretName?: string;
+  otaAllowPlaintextUpload?: boolean;
 }
 
 export type ValidationResult<T> =
@@ -133,6 +151,19 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
   const now = new Date().toISOString();
   const trimmedName = params.name.trim() || 'Untitled Panel';
 
+  const apiEncryptionMode: ApiEncryptionMode =
+    params.apiEncryptionMode === 'secret' || params.apiEncryptionMode === 'none'
+      ? params.apiEncryptionMode
+      : 'inline';
+  const apiEncryptionKey =
+    params.apiEncryptionKey && isValidBase64NoiseKey(params.apiEncryptionKey)
+      ? normalizeNoiseKeyInput(params.apiEncryptionKey)
+      : generateApiEncryptionKey();
+  const apiEncryptionSecretName = sanitizeSecretName(
+    params.apiEncryptionSecretName,
+    DEFAULT_API_ENCRYPTION_SECRET_NAME
+  );
+
   return {
     schemaVersion: SCHEMA_VERSION,
     id: generateId('proj'),
@@ -146,6 +177,10 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
     showHeader: params.showHeader ?? true,
     theme: params.theme === 'light' ? 'light' : 'dark',
     sleepTimeoutSeconds: clampSleepTimeout(params.sleepTimeoutSeconds ?? 120, 120),
+    apiEncryptionMode,
+    apiEncryptionKey,
+    apiEncryptionSecretName,
+    ...(params.otaAllowPlaintextUpload ? { otaAllowPlaintextUpload: true } : {}),
     pages: [
       {
         id: 'page-main',
@@ -379,6 +414,21 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
       ? raw.updatedAt
       : createdAt;
 
+  const apiEncryptionMode: ApiEncryptionMode =
+    raw.apiEncryptionMode === 'inline' ||
+    raw.apiEncryptionMode === 'secret' ||
+    raw.apiEncryptionMode === 'none'
+      ? raw.apiEncryptionMode
+      : 'inline';
+  const apiEncryptionKey =
+    typeof raw.apiEncryptionKey === 'string' && isValidBase64NoiseKey(raw.apiEncryptionKey)
+      ? normalizeNoiseKeyInput(raw.apiEncryptionKey)
+      : generateApiEncryptionKey();
+  const apiEncryptionSecretName = sanitizeSecretName(
+    raw.apiEncryptionSecretName,
+    DEFAULT_API_ENCRYPTION_SECRET_NAME
+  );
+
   const project: CanvasProject = {
     schemaVersion: SCHEMA_VERSION,
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('proj'),
@@ -389,6 +439,10 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     showHeader: raw.showHeader,
     theme: resolvedTheme,
     sleepTimeoutSeconds: raw.sleepTimeoutSeconds,
+    apiEncryptionMode,
+    apiEncryptionKey,
+    apiEncryptionSecretName,
+    ...(raw.otaAllowPlaintextUpload === true ? { otaAllowPlaintextUpload: true } : {}),
     pages: cleanPages,
     createdAt,
     updatedAt,

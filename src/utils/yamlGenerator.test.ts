@@ -184,13 +184,15 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('pin: GPIO38');
     expect(yaml).toContain('id: display_backlight');
 
-    // !secret Wi-Fi, out-of-the-box API encryption & modern OTA
+    // !secret Wi-Fi, inline Noise API encryption & modern OTA encryption
     expect(yaml).toContain('ssid: !secret wifi_ssid');
     expect(yaml).toContain('password: !secret wifi_password');
-    expect(yaml).toContain('encryption: {}');
-    expect(yaml).toContain('platform: esphome');
+    expect(yaml).toContain(`api:\n  encryption:\n    key: "${project.apiEncryptionKey}"`);
+    expect(yaml).toContain('ota:\n  - platform: esphome\n    encryption:\n    on_begin:');
+    expect(yaml).not.toContain('encryption: {}');
     expect(yaml).not.toContain('api_encryption_key');
     expect(yaml).not.toContain('ota_password');
+    expect(yaml).not.toContain('allow_plaintext_upload');
 
     // Idle sleep + tap-to-wake
     expect(yaml).toContain('timeout: 120s');
@@ -622,5 +624,48 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('lvgl.widget.show: badge_box_ts_toggle');
     expect(yaml).toContain('lvgl.widget.hide: badge_box_ts_toggle');
     expect(yaml).not.toContain('text: "SENSOR"');
+  });
+
+  it('supports one-time allow_plaintext_upload migration, !secret key mode, and unencrypted mode', () => {
+    const migrationProject = createNewProject({
+      name: 'Office',
+      deviceName: 'office-victor',
+      otaAllowPlaintextUpload: true,
+    });
+    const migrationYaml = generatePanelYaml(migrationProject);
+    assertValidYamlStructure(migrationYaml);
+    expect(migrationYaml).toContain(
+      `api:\n  encryption:\n    key: "${migrationProject.apiEncryptionKey}"`
+    );
+    expect(migrationYaml).toContain(
+      'ota:\n  - platform: esphome\n    encryption:\n    allow_plaintext_upload: true\n    on_begin:'
+    );
+
+    const secretProject = createNewProject({
+      name: 'Hallway',
+      deviceName: 'hallway-panel',
+      apiEncryptionMode: 'secret',
+      apiEncryptionSecretName: 'my_panel_noise_key',
+    });
+    const secretYaml = generatePanelYaml(secretProject);
+    assertValidYamlStructure(secretYaml);
+    expect(secretYaml).toContain('api:\n  encryption:\n    key: !secret my_panel_noise_key');
+    expect(secretYaml).toContain('ota:\n  - platform: esphome\n    encryption:\n    on_begin:');
+    expect(secretYaml).not.toContain('allow_plaintext_upload');
+
+    for (const showHeader of [true, false]) {
+      const unencryptedProject = createNewProject({
+        name: 'Lab Bench',
+        deviceName: 'lab-bench',
+        showHeader,
+        apiEncryptionMode: 'none',
+      });
+      const unencryptedYaml = generatePanelYaml(unencryptedProject);
+      assertValidYamlStructure(unencryptedYaml);
+      expect(unencryptedYaml).toContain('api:\n');
+      expect(unencryptedYaml).not.toContain('encryption:');
+      expect(unencryptedYaml).toContain('ota:\n  - platform: esphome\n    on_begin:');
+      expect(unencryptedYaml).not.toContain('allow_plaintext_upload');
+    }
   });
 });

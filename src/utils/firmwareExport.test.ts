@@ -125,4 +125,29 @@ describe('firmwareExport ZIP & YAML bundle', () => {
     expect(rawArchiveText).not.toContain(haUrl);
     expect(rawArchiveText).not.toContain(haToken);
   });
+
+  it('includes the generated API encryption key in secrets.yaml.example when using !secret mode', async () => {
+    const project = createNewProject({
+      name: 'Office Panel',
+      deviceName: 'office-victor',
+      apiEncryptionMode: 'secret',
+      apiEncryptionSecretName: 'office_panel_key',
+    });
+
+    const zipBytes = await createFirmwareZipBytes(project);
+    const files = await readZipArchive(zipBytes);
+    const panelYaml = textDecoder.decode(files.get(PANEL_YAML_FILENAME));
+    const secretsExample = textDecoder.decode(files.get(SECRETS_EXAMPLE_FILENAME));
+
+    expect(panelYaml).toContain('key: !secret office_panel_key');
+    expect(secretsExample).toContain(`office_panel_key: "${project.apiEncryptionKey}"`);
+
+    const referencedSecrets = Array.from(panelYaml.matchAll(/!secret\s+([a-zA-Z0-9_]+)/g)).map(
+      (match) => match[1]
+    );
+    expect(referencedSecrets).toContain('office_panel_key');
+    for (const secretKey of new Set(referencedSecrets)) {
+      expect(secretsExample).toMatch(new RegExp(`^${secretKey}:`, 'm'));
+    }
+  });
 });

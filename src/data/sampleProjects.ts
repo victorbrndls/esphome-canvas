@@ -1,5 +1,9 @@
 import { DEFAULT_BOARD_ID } from './boards';
 import { CanvasProject, SCHEMA_VERSION, ThemeMode, generateId } from '../types/project';
+import {
+  DEFAULT_API_ENCRYPTION_SECRET_NAME,
+  generateApiEncryptionKey,
+} from '../utils/encryptionKey';
 
 export function createSampleRoomProject(): CanvasProject {
   const now = new Date().toISOString();
@@ -17,6 +21,9 @@ export function createSampleRoomProject(): CanvasProject {
     showHeader: true,
     theme: 'dark',
     sleepTimeoutSeconds: 120,
+    apiEncryptionMode: 'inline',
+    apiEncryptionKey: generateApiEncryptionKey(),
+    apiEncryptionSecretName: DEFAULT_API_ENCRYPTION_SECRET_NAME,
     pages: [
       {
         id: 'page-main',
@@ -99,6 +106,9 @@ export function createShowcaseRoomProject(theme: ThemeMode = 'dark'): CanvasProj
     showHeader: true,
     theme,
     sleepTimeoutSeconds: 120,
+    apiEncryptionMode: 'inline',
+    apiEncryptionKey: generateApiEncryptionKey(),
+    apiEncryptionSecretName: DEFAULT_API_ENCRYPTION_SECRET_NAME,
     pages: [
       {
         id: 'page-main',

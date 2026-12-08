@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSampleRoomProject } from '../data/sampleProjects';
 import { createNewProject, validateProjectData } from '../types/project';
+import { isValidBase64NoiseKey } from '../utils/encryptionKey';
 import {
   STORAGE_KEY,
   deleteProject,
@@ -267,5 +268,48 @@ describe('projectStorage & schema validation', () => {
       expect(coverTile.options?.badgeContent).toBeUndefined();
       expect(coverTile.options?.subtitleContent).toBe('none');
     }
+  });
+
+  it('auto-generates, backfills and persists Noise encryption keys, and rotates keys on duplicate', () => {
+    const created = createNewProject({
+      name: 'Office Panel',
+      deviceName: 'office-victor',
+      otaAllowPlaintextUpload: true,
+    });
+    expect(created.apiEncryptionMode).toBe('inline');
+    expect(isValidBase64NoiseKey(created.apiEncryptionKey)).toBe(true);
+    expect(created.otaAllowPlaintextUpload).toBe(true);
+
+    const saved = saveProject(created);
+    const copy = duplicateProject(saved.id);
+    expect(copy).not.toBeNull();
+    expect(isValidBase64NoiseKey(copy!.apiEncryptionKey)).toBe(true);
+    expect(copy!.apiEncryptionKey).not.toBe(saved.apiEncryptionKey);
+    expect(copy!.otaAllowPlaintextUpload).toBeUndefined();
+
+    // Simulate a legacy project in localStorage lacking encryption fields
+    const legacyProject = {
+      schemaVersion: 1,
+      id: 'proj-legacy-1',
+      name: 'Legacy Wall Panel',
+      deviceName: 'legacy-wall-panel',
+      boardId: 'guition-esp32-4848s040c-i',
+      grid: { cols: 4, rows: 4 },
+      showHeader: true,
+      theme: 'dark',
+      sleepTimeoutSeconds: 120,
+      pages: [{ id: 'page-main', name: 'Main', tiles: [] }],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([legacyProject]));
+
+    const firstRead = listProjects();
+    expect(firstRead).toHaveLength(1);
+    expect(firstRead[0].apiEncryptionMode).toBe('inline');
+    expect(isValidBase64NoiseKey(firstRead[0].apiEncryptionKey)).toBe(true);
+
+    const secondRead = listProjects();
+    expect(secondRead[0].apiEncryptionKey).toBe(firstRead[0].apiEncryptionKey);
   });
 });

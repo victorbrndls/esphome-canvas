@@ -4,6 +4,7 @@ import {
   generateId,
   validateProjectData,
 } from '../types/project';
+import { generateApiEncryptionKey } from '../utils/encryptionKey';
 
 export const STORAGE_KEY = 'esphome-canvas:projects:v1';
 
@@ -19,10 +20,28 @@ function readStoredProjects(): CanvasProject[] {
     }
 
     const validProjects: CanvasProject[] = [];
+    let didBackfillEncryption = false;
     for (const item of parsed) {
       const result = validateProjectData(item);
       if (result.ok) {
+        if (typeof item === 'object' && item !== null && !Array.isArray(item)) {
+          const rawItem = item as Record<string, unknown>;
+          if (
+            typeof rawItem.apiEncryptionKey !== 'string' ||
+            rawItem.apiEncryptionKey !== result.project.apiEncryptionKey ||
+            rawItem.apiEncryptionMode !== result.project.apiEncryptionMode
+          ) {
+            didBackfillEncryption = true;
+          }
+        }
         validProjects.push(result.project);
+      }
+    }
+    if (didBackfillEncryption && validProjects.length === parsed.length) {
+      try {
+        writeStoredProjects(validProjects);
+      } catch {
+        // Ignore storage write errors when backfilling in restricted contexts
       }
     }
     return validProjects;
@@ -75,10 +94,12 @@ export function duplicateProject(id: string): CanvasProject | null {
   }
 
   const now = new Date().toISOString();
+  const { otaAllowPlaintextUpload: _omitMigrationFlag, ...targetWithoutMigration } = target;
   const copy: CanvasProject = {
-    ...target,
+    ...targetWithoutMigration,
     id: generateId('proj'),
     name: `${target.name} (Copy)`,
+    apiEncryptionKey: generateApiEncryptionKey(),
     pages: target.pages.map((page) => ({
       ...page,
       tiles: page.tiles.map((tile) => ({ ...tile })),

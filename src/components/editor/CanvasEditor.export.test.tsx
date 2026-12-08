@@ -28,15 +28,20 @@ async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(buffer);
 }
 
-function EditorExportHarness() {
+function makeDeterministicProject() {
+  return createNewProject({
+    name: 'Hallway Touch',
+    deviceName: 'hallway-touch',
+    cols: 4,
+    rows: 4,
+    apiEncryptionKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  });
+}
+
+function EditorExportHarness({ initialProject }: { initialProject?: CanvasProject }) {
   const haCatalog = useHaCatalog();
-  const [project, setProject] = useState<CanvasProject>(() =>
-    createNewProject({
-      name: 'Hallway Touch',
-      deviceName: 'hallway-touch',
-      cols: 4,
-      rows: 4,
-    })
+  const [project, setProject] = useState<CanvasProject>(
+    () => initialProject ?? makeDeterministicProject()
   );
 
   return (
@@ -119,12 +124,7 @@ describe('CanvasEditor YAML & ZIP exports', () => {
     const unpacked = await readZipArchive(zipBytes);
     expect(Array.from(unpacked.keys())).toEqual([PANEL_YAML_FILENAME, SECRETS_EXAMPLE_FILENAME]);
 
-    const expectedProject = createNewProject({
-      name: 'Hallway Touch',
-      deviceName: 'hallway-touch',
-      cols: 4,
-      rows: 4,
-    });
+    const expectedProject = makeDeterministicProject();
     const decodedYaml = new TextDecoder().decode(unpacked.get(PANEL_YAML_FILENAME));
     expect(decodedYaml).toBe(generatePanelYaml(expectedProject));
 
@@ -138,14 +138,7 @@ describe('CanvasEditor YAML & ZIP exports', () => {
       root.render(<EditorExportHarness />);
     });
 
-    const expectedYaml = generatePanelYaml(
-      createNewProject({
-        name: 'Hallway Touch',
-        deviceName: 'hallway-touch',
-        cols: 4,
-        rows: 4,
-      })
-    );
+    const expectedYaml = generatePanelYaml(makeDeterministicProject());
 
     const headerExportYamlBtn = Array.from(
       container.querySelectorAll<HTMLButtonElement>('button')
@@ -208,5 +201,99 @@ describe('CanvasEditor YAML & ZIP exports', () => {
 
     expect(container.textContent).toContain('Slot (0, 0) · 1×1');
     expect(container.textContent).not.toContain('TODO');
+  });
+
+  it('configures API & OTA encryption key, plaintext migration, !secret ZIP export, and Off mode from Project Settings', async () => {
+    const initialProject = makeDeterministicProject();
+    await act(async () => {
+      root.render(<EditorExportHarness initialProject={initialProject} />);
+    });
+
+    const keyInput = container.querySelector<HTMLInputElement>('#settings-encryption-key');
+    expect(keyInput).not.toBeNull();
+    expect(keyInput!.value).toBe('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=');
+
+    const pastedKey = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';
+    const setNativeValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value'
+    )!.set!;
+
+    await act(async () => {
+      setNativeValue.call(keyInput!, `key: "${pastedKey}"`);
+      keyInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(keyInput!.value).toBe(pastedKey);
+
+    const migrationCheckbox = container.querySelector<HTMLInputElement>(
+      '#settings-ota-plaintext-migration'
+    );
+    expect(migrationCheckbox).not.toBeNull();
+    expect(migrationCheckbox!.checked).toBe(false);
+
+    await act(async () => {
+      migrationCheckbox!.click();
+    });
+    expect(migrationCheckbox!.checked).toBe(true);
+
+    const liveYamlTabBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.includes('Live YAML')
+    );
+    await act(async () => {
+      liveYamlTabBtn!.click();
+    });
+    expect(container.querySelector('pre code')?.textContent).toContain(`key: "${pastedKey}"`);
+    expect(container.querySelector('pre code')?.textContent).toContain(
+      'allow_plaintext_upload: true'
+    );
+
+    const inspectorTabBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button')
+    ).find((btn) => btn.textContent?.includes('Inspector'));
+    await act(async () => {
+      inspectorTabBtn!.click();
+    });
+
+    const secretModeBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.trim() === '!secret'
+    );
+    await act(async () => {
+      secretModeBtn!.click();
+    });
+
+    const secretInput = container.querySelector<HTMLInputElement>('#settings-encryption-secret');
+    expect(secretInput).not.toBeNull();
+    await act(async () => {
+      setNativeValue.call(secretInput!, 'office_victor_key');
+      secretInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const exportZipBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.includes('Export ZIP')
+    );
+    await act(async () => {
+      exportZipBtn!.click();
+      await vi.waitFor(() => {
+        expect(downloads).toHaveLength(1);
+      });
+    });
+
+    const unpacked = await readZipArchive(await readBlobBytes(downloads[0].blob));
+    const zipYaml = new TextDecoder().decode(unpacked.get(PANEL_YAML_FILENAME));
+    const zipSecrets = new TextDecoder().decode(unpacked.get(SECRETS_EXAMPLE_FILENAME));
+    expect(zipYaml).toContain('key: !secret office_victor_key');
+    expect(zipYaml).toContain('allow_plaintext_upload: true');
+    expect(zipSecrets).toContain(`office_victor_key: "${pastedKey}"`);
+
+    const offModeBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.trim() === 'Off'
+    );
+    await act(async () => {
+      offModeBtn!.click();
+      liveYamlTabBtn!.click();
+    });
+    const offYaml = container.querySelector('pre code')?.textContent ?? '';
+    expect(offYaml).not.toContain('encryption:');
+    expect(offYaml).not.toContain('allow_plaintext_upload');
   });
 });
