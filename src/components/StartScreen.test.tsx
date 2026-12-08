@@ -25,6 +25,11 @@ function createMockHaCatalog(overrides: Partial<HaCatalogState> = {}): HaCatalog
       entities: [],
       totalRawStates: 0,
     })),
+    importSnapshot: vi.fn(() => ({
+      ok: true as const,
+      entities: [],
+      totalRawStates: 0,
+    })),
     refresh: vi.fn(async () => null),
     disconnect: vi.fn(),
     ...overrides,

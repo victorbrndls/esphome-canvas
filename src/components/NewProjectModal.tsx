@@ -6,13 +6,11 @@ import {
   mdiCheckCircleOutline,
   mdiChip,
   mdiClose,
-  mdiEyeOffOutline,
-  mdiEyeOutline,
+  mdiDatabaseOutline,
   mdiLinkVariant,
   mdiMinus,
   mdiPlus,
   mdiRefresh,
-  mdiShieldLockOutline,
   mdiWeatherNight,
   mdiWhiteBalanceSunny,
 } from '@mdi/js';
@@ -24,7 +22,7 @@ import {
   readHaCredentials,
 } from '../storage/haCredentialsStorage';
 import { ThemeMode, slugifyDeviceName } from '../types/project';
-import { HaConnectionErrorCard } from './HaConnectionErrorCard';
+import { HaConnectionMethod, HaConnectionPicker } from './HaConnectionPicker';
 import { MdiIcon } from './MdiIcon';
 
 export interface NewProjectFormValues {
@@ -74,17 +72,19 @@ export function NewProjectModal({
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [nameError, setNameError] = useState<string | null>(null);
 
+  const [haMethod, setHaMethod] = useState<HaConnectionMethod>('live');
   const [haUrlInput, setHaUrlInput] = useState('');
   const [haTokenInput, setHaTokenInput] = useState('');
-  const [showHaToken, setShowHaToken] = useState(false);
   const [haStepError, setHaStepError] = useState<HaConnectionError | null>(null);
+  const [snapshotJsonInput, setSnapshotJsonInput] = useState('');
+  const [snapshotStepError, setSnapshotStepError] = useState<string | null>(null);
   const [isConnectingHa, setIsConnectingHa] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const selectedBoard = getBoardPreset(boardId);
   const savedCredentials = readHaCredentials();
-  const hasExistingConnection = haCatalog.mode === 'live' || savedCredentials !== null;
+  const hasExistingConnection = haCatalog.mode !== 'mock' || savedCredentials !== null;
 
   const isAlreadyConnectedWithSameCredentials =
     haCatalog.mode === 'live' &&
@@ -111,10 +111,12 @@ export function NewProjectModal({
     setShowHeader(true);
     setTheme('dark');
     setNameError(null);
+    setHaMethod(haCatalog.mode === 'snapshot' ? 'snapshot' : 'live');
     setHaUrlInput(stored?.url ?? '');
     setHaTokenInput(stored?.token ?? '');
-    setShowHaToken(false);
     setHaStepError(null);
+    setSnapshotJsonInput('');
+    setSnapshotStepError(null);
     setIsConnectingHa(false);
 
     const focusTimer = window.setTimeout(() => {
@@ -125,7 +127,7 @@ export function NewProjectModal({
     return () => {
       window.clearTimeout(focusTimer);
     };
-  }, [isOpen, initialBoardId]);
+  }, [isOpen, initialBoardId, haCatalog.mode]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -193,6 +195,27 @@ export function NewProjectModal({
     if (!name.trim()) {
       setStep(1);
       setNameError('Please enter a project name.');
+      return;
+    }
+
+    if (haMethod === 'snapshot') {
+      if (!snapshotJsonInput.trim() && haCatalog.mode === 'snapshot') {
+        onCreate(buildProjectValues());
+        return;
+      }
+
+      const result = haCatalog.importSnapshot(snapshotJsonInput);
+      if (result.ok) {
+        setSnapshotStepError(null);
+        onCreate(buildProjectValues());
+        return;
+      }
+
+      setSnapshotStepError(result.error);
+      return;
+    }
+
+    if (haMethod === 'hacs') {
       return;
     }
 
@@ -666,26 +689,16 @@ export function NewProjectModal({
         {/* Step 3: Optional / Skippable Home Assistant Connection */}
         {step === 3 && (
           <form onSubmit={handleConnectAndCreate} className="space-y-4 p-6">
-            <div className="flex items-start gap-3 rounded-2xl border border-[#07060c]/12 bg-[#f2f3f5] p-3.5">
-              <MdiIcon
-                path={mdiShieldLockOutline}
-                size={18}
-                className="mt-0.5 shrink-0 text-[#4f44e1]"
-              />
-              <div className="text-xs text-[#07060c]/80">
-                <p className="font-semibold text-[#07060c]">
-                  Connect Home Assistant (Optional)
-                </p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-[#07060c]/65">
-                  Your <code className="stitch-mono text-[#07060c]">HA_URL</code> and{' '}
-                  <code className="stitch-mono text-[#07060c]">HA_TOKEN</code> stay strictly in
-                  dedicated browser <code className="stitch-mono text-[#07060c]">localStorage</code>{' '}
-                  keys and are never saved inside projects, JSON exports, or ESPHome YAML.
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[#07060c]">
+                Connect Home Assistant (Optional)
+              </p>
+              <span className="stitch-mono text-[10px] uppercase tracking-[0.12em] text-[#07060c]/55">
+                Pick connection method
+              </span>
             </div>
 
-            {isAlreadyConnectedWithSameCredentials && (
+            {haMethod === 'live' && isAlreadyConnectedWithSameCredentials && (
               <div className="flex items-center gap-2 rounded-2xl border border-emerald-700/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-950">
                 <MdiIcon
                   path={mdiCheckCircleOutline}
@@ -698,65 +711,44 @@ export function NewProjectModal({
               </div>
             )}
 
-            <div className="space-y-3.5">
-              <div>
-                <label
-                  htmlFor="wizard-ha-url"
-                  className="stitch-mono block text-[11px] uppercase tracking-[0.1em] text-[#07060c]/75"
-                >
-                  Home Assistant URL (<code>HA_URL</code>)
-                </label>
-                <input
-                  id="wizard-ha-url"
-                  type="url"
-                  value={haUrlInput}
-                  onChange={(event) => {
-                    setHaUrlInput(event.target.value);
-                    if (haStepError) setHaStepError(null);
-                  }}
-                  placeholder="http://homeassistant.local:8123"
-                  className="mt-1.5 w-full rounded-2xl border border-[#07060c]/16 bg-[#f2f3f5] px-3.5 py-2.5 text-sm text-[#07060c] placeholder-[#07060c]/40 outline-none transition focus:border-[#4f44e1] focus:bg-white focus:ring-2 focus:ring-[#4f44e1]/20"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="wizard-ha-token"
-                  className="stitch-mono block text-[11px] uppercase tracking-[0.1em] text-[#07060c]/75"
-                >
-                  Long-Lived Access Token (<code>HA_TOKEN</code>)
-                </label>
-                <div className="relative mt-1.5">
-                  <input
-                    id="wizard-ha-token"
-                    type={showHaToken ? 'text' : 'password'}
-                    value={haTokenInput}
-                    onChange={(event) => {
-                      setHaTokenInput(event.target.value);
-                      if (haStepError) setHaStepError(null);
-                    }}
-                    placeholder="Paste your Home Assistant Bearer token..."
-                    className="w-full rounded-2xl border border-[#07060c]/16 bg-[#f2f3f5] py-2.5 pr-10 pl-3.5 text-sm text-[#07060c] placeholder-[#07060c]/40 outline-none transition focus:border-[#4f44e1] focus:bg-white focus:ring-2 focus:ring-[#4f44e1]/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowHaToken((prev) => !prev)}
-                    aria-label={showHaToken ? 'Hide access token' : 'Show access token'}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-[#07060c]/55 hover:text-[#07060c]"
-                  >
-                    <MdiIcon path={showHaToken ? mdiEyeOffOutline : mdiEyeOutline} size={18} />
-                  </button>
-                </div>
-                <p className="mt-1.5 text-[11px] text-[#07060c]/60">
-                  Create one in Home Assistant under Profile → Security → Long-lived access
-                  tokens.
-                </p>
-              </div>
+            <div className="max-h-[48vh] overflow-y-auto pr-1">
+              <HaConnectionPicker
+                appearance="light"
+                method={haMethod}
+                onMethodChange={(next) => {
+                  setHaMethod(next);
+                  if (next === 'snapshot') {
+                    setSnapshotStepError(null);
+                  }
+                }}
+                haUrl={haUrlInput}
+                haToken={haTokenInput}
+                onHaUrlChange={(next) => {
+                  setHaUrlInput(next);
+                  if (haStepError) setHaStepError(null);
+                }}
+                onHaTokenChange={(next) => {
+                  setHaTokenInput(next);
+                  if (haStepError) setHaStepError(null);
+                }}
+                liveError={haStepError}
+                isConnecting={isConnectingHa}
+                onRetryLive={() => {
+                  void handleConnectAndCreate({ preventDefault: () => {} } as FormEvent);
+                }}
+                urlInputId="wizard-ha-url"
+                tokenInputId="wizard-ha-token"
+                snapshotJson={snapshotJsonInput}
+                onSnapshotJsonChange={(next) => {
+                  setSnapshotJsonInput(next);
+                  if (snapshotStepError) setSnapshotStepError(null);
+                }}
+                snapshotError={snapshotStepError}
+                activeMode={haCatalog.mode}
+                activeEntityCount={haCatalog.entities.length}
+                activeHaUrl={haCatalog.haUrl}
+              />
             </div>
-
-            {haStepError && (
-              <HaConnectionErrorCard error={haStepError} compact appearance="light" />
-            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#07060c]/12 pt-4">
               <button
@@ -778,22 +770,44 @@ export function NewProjectModal({
                 >
                   {hasExistingConnection ? 'Disconnect & Use Mock' : 'Skip & Use Mock Catalog'}
                 </button>
-                <button
-                  type="submit"
-                  disabled={isConnectingHa}
-                  className="stitch-cta-glow inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium disabled:opacity-60"
-                >
-                  <MdiIcon
-                    path={isConnectingHa ? mdiRefresh : mdiLinkVariant}
-                    size={17}
-                    className={isConnectingHa ? 'animate-spin' : undefined}
-                  />
-                  {isConnectingHa
-                    ? 'Connecting...'
-                    : isAlreadyConnectedWithSameCredentials
+                {haMethod === 'live' && (
+                  <button
+                    type="submit"
+                    disabled={isConnectingHa}
+                    className="stitch-cta-glow inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium disabled:opacity-60"
+                  >
+                    <MdiIcon
+                      path={isConnectingHa ? mdiRefresh : mdiLinkVariant}
+                      size={17}
+                      className={isConnectingHa ? 'animate-spin' : undefined}
+                    />
+                    {isConnectingHa
+                      ? 'Connecting...'
+                      : isAlreadyConnectedWithSameCredentials
+                        ? 'Create Project'
+                        : 'Connect & Create Project'}
+                  </button>
+                )}
+                {haMethod === 'snapshot' && (
+                  <button
+                    type="submit"
+                    className="stitch-cta-glow inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium"
+                  >
+                    <MdiIcon path={mdiDatabaseOutline} size={17} />
+                    {!snapshotJsonInput.trim() && haCatalog.mode === 'snapshot'
                       ? 'Create Project'
-                      : 'Connect & Create Project'}
-                </button>
+                      : 'Import & Create Project'}
+                  </button>
+                )}
+                {haMethod === 'hacs' && (
+                  <button
+                    type="button"
+                    disabled
+                    className="rounded-full bg-[#07060c]/15 px-5 py-2 text-sm font-medium text-[#07060c]/55"
+                  >
+                    Planned for HACS
+                  </button>
+                )}
               </div>
             </div>
           </form>

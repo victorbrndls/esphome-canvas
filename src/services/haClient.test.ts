@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { resolveEntityTileBlueprint } from '../utils/tileCatalog';
 import {
   HA_COVER_SUPPORT_SET_POSITION,
+  HA_STATES_JINJA_TEMPLATE,
   buildCorsYamlSnippet,
+  buildCurlStatesSnippet,
   fetchHaStates,
   normalizeHaState,
   normalizeHaStatesPayload,
+  parseHaStatesSnapshotJson,
 } from './haClient';
 
 describe('haClient normalization & REST fetching', () => {
@@ -556,5 +559,67 @@ describe('haClient normalization & REST fetching', () => {
     expect(malformed?.lastChanged).toBeUndefined();
     expect(malformed?.lastUpdated).toBeUndefined();
     expect(malformed?.lastReported).toBeUndefined();
+  });
+
+  it('parses /api/states and Jinja template JSON snapshots, strips code fences, and catches common paste mistakes', () => {
+    const rawSnapshot = JSON.stringify([
+      {
+        entity_id: 'light.churrasqueira_dimmer',
+        state: 'on',
+        attributes: {
+          friendly_name: 'Churrasqueira Dimmer',
+          supported_color_modes: ['brightness'],
+          brightness: 204,
+        },
+      },
+      {
+        entity_id: 'cover.living_blind',
+        state: 'open',
+        attributes: {
+          friendly_name: 'Living Blind',
+          supported_features: HA_COVER_SUPPORT_SET_POSITION,
+          current_position: 55,
+        },
+      },
+      {
+        entity_id: 'weather.home',
+        state: 'sunny',
+        attributes: { friendly_name: 'Home' },
+      },
+    ]);
+
+    const directResult = parseHaStatesSnapshotJson(rawSnapshot);
+    expect(directResult.ok).toBe(true);
+    if (directResult.ok) {
+      expect(directResult.totalRawStates).toBe(3);
+      expect(directResult.entities).toHaveLength(2);
+      expect(directResult.entities[0].friendlyName).toBe('Churrasqueira Dimmer');
+      expect(directResult.entities[1].attributes.currentPosition).toBe(55);
+    }
+
+    const fencedResult = parseHaStatesSnapshotJson(`\`\`\`json\n${rawSnapshot}\n\`\`\``);
+    expect(fencedResult.ok).toBe(true);
+
+    const templateMistake = parseHaStatesSnapshotJson(HA_STATES_JINJA_TEMPLATE);
+    expect(templateMistake.ok).toBe(false);
+    if (!templateMistake.ok) {
+      expect(templateMistake.error).toContain('Developer Tools → Template');
+    }
+
+    const emptyResult = parseHaStatesSnapshotJson('   ');
+    expect(emptyResult.ok).toBe(false);
+
+    const unsupportedOnly = parseHaStatesSnapshotJson(
+      JSON.stringify([{ entity_id: 'weather.home', state: 'sunny', attributes: {} }])
+    );
+    expect(unsupportedOnly.ok).toBe(false);
+    if (!unsupportedOnly.ok) {
+      expect(unsupportedOnly.error).toContain('No supported entities');
+    }
+
+    expect(buildCurlStatesSnippet('')).toContain('http://homeassistant.local:8123/api/states');
+    expect(buildCurlStatesSnippet('https://ha.example.com/')).toContain(
+      'https://ha.example.com/api/states'
+    );
   });
 });

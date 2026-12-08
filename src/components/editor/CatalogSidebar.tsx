@@ -1,6 +1,5 @@
 import {
   DragEvent,
-  FormEvent,
   KeyboardEvent,
   PointerEvent as ReactPointerEvent,
   useCallback,
@@ -12,8 +11,7 @@ import {
 import {
   mdiCheckCircleOutline,
   mdiClose,
-  mdiEyeOffOutline,
-  mdiEyeOutline,
+  mdiDatabaseOutline,
   mdiLinkOff,
   mdiLinkVariant,
   mdiMagnify,
@@ -29,13 +27,12 @@ import {
   HaEntityDomain,
 } from '../../data/mockEntities';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
-import {
-  formatHaHostDisplay,
-  readHaCredentials,
-} from '../../storage/haCredentialsStorage';
+import { formatHaHostDisplay } from '../../storage/haCredentialsStorage';
 import { formatSensorDisplayValue } from '../../utils/haEntityHelpers';
 import { resolveEntityTileBlueprint } from '../../utils/tileCatalog';
 import { HaConnectionErrorCard } from '../HaConnectionErrorCard';
+import { HaConnectionModal } from '../HaConnectionModal';
+import { HaConnectionMethod } from '../HaConnectionPicker';
 import { MdiIcon } from '../MdiIcon';
 import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
 
@@ -108,10 +105,10 @@ export function CatalogSidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<DomainFilter>('all');
   const [hideDiagnostic, setHideDiagnostic] = useState(true);
-  const [showConnectForm, setShowConnectForm] = useState(false);
-  const [urlDraft, setUrlDraft] = useState('');
-  const [tokenDraft, setTokenDraft] = useState('');
-  const [showToken, setShowToken] = useState(false);
+  const [isConnectionModalOpen, setIsConnectionModalOpen] = useState(false);
+  const [connectionModalMethod, setConnectionModalMethod] = useState<
+    HaConnectionMethod | undefined
+  >(undefined);
   const [sidebarWidth, setSidebarWidth] = useState<number>(readInitialSidebarWidth);
   const [isResizing, setIsResizing] = useState(false);
   const resizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -190,27 +187,16 @@ export function CatalogSidebar({
 
   const isConnecting = haCatalog.status === 'connecting';
   const isLive = haCatalog.mode === 'live';
+  const isSnapshot = haCatalog.mode === 'snapshot';
+  const hasCustomCatalog = isLive || isSnapshot;
 
-  const openConnectForm = () => {
-    const saved = readHaCredentials();
-    setUrlDraft(haCatalog.haUrl ?? saved?.url ?? '');
-    setTokenDraft(saved?.token ?? '');
-    setShowToken(false);
-    setShowConnectForm(true);
-  };
-
-  const handleConnectSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    const result = await haCatalog.connect(urlDraft, tokenDraft);
-    if (result.ok) {
-      setShowConnectForm(false);
-      setTokenDraft('');
-    }
+  const openConnectionModal = (method?: HaConnectionMethod) => {
+    setConnectionModalMethod(method);
+    setIsConnectionModalOpen(true);
   };
 
   const handleDisconnect = () => {
-    setShowConnectForm(false);
-    setTokenDraft('');
+    setIsConnectionModalOpen(false);
     haCatalog.disconnect();
   };
 
@@ -278,6 +264,11 @@ export function CatalogSidebar({
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Live HA ({haCatalog.entities.length})
             </span>
+          ) : isSnapshot ? (
+            <span className="stitch-mono inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#7c74ff]/40 bg-[#7c74ff]/12 px-2.5 py-0.5 text-[10px] font-medium text-[#dbd8ff]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#7c74ff]" />
+              HA Snapshot ({haCatalog.entities.length})
+            </span>
           ) : (
             <span className="stitch-mono shrink-0 rounded-full border border-white/[0.1] bg-[#191c24] px-2.5 py-0.5 text-[10px] text-[#f2f3f5]/70">
               Mock HA Catalog
@@ -285,90 +276,9 @@ export function CatalogSidebar({
           )}
         </div>
 
-        {/* Live HA Connection Bar / Inline Form */}
+        {/* Home Assistant Connection Status Bar */}
         <div className="mt-3 space-y-2">
-          {showConnectForm ? (
-            <form
-              onSubmit={handleConnectSubmit}
-              className="space-y-3 rounded-[18px] border border-white/[0.1] bg-[#191c24] p-3.5"
-            >
-              <div className="flex items-center justify-between">
-                <span className="stitch-mono text-[11px] uppercase tracking-[0.12em] text-[#f2f3f5]/85">
-                  Connect Home Assistant
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowConnectForm(false)}
-                  aria-label="Close Home Assistant connection form"
-                  className="rounded-full p-1 text-[#f2f3f5]/50 transition hover:bg-white/[0.08] hover:text-[#f2f3f5]"
-                >
-                  <MdiIcon path={mdiClose} size={14} />
-                </button>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="sidebar-ha-url"
-                  className="stitch-mono block text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/60"
-                >
-                  HA_URL
-                </label>
-                <input
-                  id="sidebar-ha-url"
-                  type="url"
-                  value={urlDraft}
-                  onChange={(event) => setUrlDraft(event.target.value)}
-                  placeholder="http://homeassistant.local:8123"
-                  className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/32 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="sidebar-ha-token"
-                  className="stitch-mono block text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/60"
-                >
-                  HA_TOKEN (Long-Lived Access Token)
-                </label>
-                <div className="relative mt-1.5">
-                  <input
-                    id="sidebar-ha-token"
-                    type={showToken ? 'text' : 'password'}
-                    value={tokenDraft}
-                    onChange={(event) => setTokenDraft(event.target.value)}
-                    placeholder="Paste Bearer token..."
-                    className="stitch-mono w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] py-1.5 pr-8 pl-3 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/32 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowToken((prev) => !prev)}
-                    aria-label={showToken ? 'Hide token' : 'Show token'}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#f2f3f5]/50 transition hover:text-[#f2f3f5]"
-                  >
-                    <MdiIcon path={showToken ? mdiEyeOffOutline : mdiEyeOutline} size={14} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setShowConnectForm(false)}
-                  className="rounded-full border border-white/[0.12] bg-transparent px-3 py-1 text-[11px] font-medium text-[#f2f3f5]/72 transition hover:border-white/25 hover:text-[#f2f3f5]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isConnecting}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#f2f3f5] px-3.5 py-1 text-[11px] font-medium text-[#07060c] transition hover:bg-white disabled:opacity-50"
-                >
-                  <MdiIcon path={mdiLinkVariant} size={13} />
-                  {isConnecting ? 'Connecting...' : 'Connect'}
-                </button>
-              </div>
-            </form>
-          ) : isLive && haCatalog.haUrl ? (
+          {isLive && haCatalog.haUrl ? (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-[11px] text-emerald-100">
               <div className="flex min-w-0 items-center gap-1.5">
                 <MdiIcon
@@ -398,8 +308,8 @@ export function CatalogSidebar({
                 </button>
                 <button
                   type="button"
-                  onClick={openConnectForm}
-                  title="Edit Home Assistant credentials"
+                  onClick={() => openConnectionModal('live')}
+                  title="Edit Home Assistant connection"
                   aria-label="Edit Home Assistant credentials"
                   className="rounded-full border border-white/[0.12] bg-[#0b0c10]/70 p-1 text-[#f2f3f5]/75 transition hover:border-white/25 hover:text-[#f2f3f5]"
                 >
@@ -409,6 +319,40 @@ export function CatalogSidebar({
                   type="button"
                   onClick={handleDisconnect}
                   title="Disconnect Home Assistant and clear browser credentials"
+                  aria-label="Disconnect Home Assistant"
+                  className="rounded-full border border-white/[0.12] bg-[#0b0c10]/70 px-2 py-0.5 text-[10px] font-medium text-[#f2f3f5]/75 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
+                >
+                  Disconnect
+                </button>
+              </div>
+            </div>
+          ) : isSnapshot ? (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#7c74ff]/30 bg-[#7c74ff]/[0.08] px-3 py-2 text-[11px] text-[#e6e4ff]">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <MdiIcon
+                  path={mdiDatabaseOutline}
+                  size={14}
+                  className="shrink-0 text-[#9c96ff]"
+                />
+                <span className="stitch-mono truncate text-[10px]">
+                  Entity snapshot
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => openConnectionModal('snapshot')}
+                  title="Update entity snapshot or switch connection method"
+                  aria-label="Update Home Assistant snapshot"
+                  className="rounded-full border border-white/[0.14] bg-[#0b0c10]/70 px-2 py-0.5 text-[10px] font-medium text-[#f2f3f5]/85 transition hover:border-white/25 hover:text-[#f2f3f5]"
+                >
+                  Update
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  title="Clear snapshot and restore mock catalog"
                   aria-label="Disconnect Home Assistant"
                   className="rounded-full border border-white/[0.12] bg-[#0b0c10]/70 px-2 py-0.5 text-[10px] font-medium text-[#f2f3f5]/75 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
                 >
@@ -439,7 +383,7 @@ export function CatalogSidebar({
               </div>
               <button
                 type="button"
-                onClick={openConnectForm}
+                onClick={() => openConnectionModal()}
                 className="shrink-0 rounded-full border border-white/[0.16] bg-[#222631] px-2.5 py-0.5 text-[10px] font-medium text-[#f2f3f5] transition hover:border-white/30 hover:bg-[#f2f3f5] hover:text-[#07060c]"
               >
                 Connect HA
@@ -453,7 +397,8 @@ export function CatalogSidebar({
               error={haCatalog.error}
               isRetrying={isConnecting}
               onRetry={() => void haCatalog.refresh()}
-              onEdit={showConnectForm ? undefined : openConnectForm}
+              onEdit={() => openConnectionModal('live')}
+              onUseSnapshot={() => openConnectionModal('snapshot')}
               onDisconnect={handleDisconnect}
             />
           )}
@@ -539,12 +484,12 @@ export function CatalogSidebar({
           {filteredEntities.length === 0 ? (
             <div className="rounded-[18px] border border-dashed border-white/[0.12] bg-[#0b0c10]/60 px-4 py-8 text-center">
               <p className="text-xs font-medium text-[#f2f3f5]/85">
-                {isLive && haCatalog.entities.length === 0
+                {hasCustomCatalog && haCatalog.entities.length === 0
                   ? 'No supported entities found in Home Assistant'
                   : 'No matching entities'}
               </p>
               <p className="mt-1 text-[11px] text-[#f2f3f5]/50">
-                {isLive && haCatalog.entities.length === 0
+                {hasCustomCatalog && haCatalog.entities.length === 0
                   ? 'Supports light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.'
                   : hideDiagnostic && diagnosticCount > 0
                     ? 'Try another keyword, clear the domain filter, or show hidden config/diagnostic entities.'
@@ -629,6 +574,14 @@ export function CatalogSidebar({
           }`}
         />
       </div>
+
+      <HaConnectionModal
+        isOpen={isConnectionModalOpen}
+        haCatalog={haCatalog}
+        appearance="dark"
+        initialMethod={connectionModalMethod}
+        onClose={() => setIsConnectionModalOpen(false)}
+      />
     </aside>
   );
 }

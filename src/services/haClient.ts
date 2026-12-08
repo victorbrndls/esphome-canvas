@@ -93,6 +93,126 @@ export function buildCorsYamlSnippet(origin?: string): string {
   return `http:\n  cors_allowed_origins:\n    - ${resolvedOrigin}`;
 }
 
+export const HA_STATES_JINJA_TEMPLATE = `{%- set ns = namespace(items=[]) -%}
+{%- for d in ['light','switch','input_boolean','cover','sensor','binary_sensor','button','automation','scene','script'] -%}
+{%- for s in states[d] -%}
+{%- set ns.items = ns.items + [{
+  'entity_id': s.entity_id,
+  'state': s.state,
+  'last_changed': s.last_changed.isoformat(),
+  'last_updated': s.last_updated.isoformat(),
+  'attributes': {
+    'friendly_name': s.attributes.friendly_name | default(none),
+    'device_class': s.attributes.device_class | default(none),
+    'icon': s.attributes.icon | default(none),
+    'unit_of_measurement': s.attributes.unit_of_measurement | default(none),
+    'supported_color_modes': (s.attributes.supported_color_modes | map('string') | list) if s.attributes.supported_color_modes is defined and s.attributes.supported_color_modes is not none else none,
+    'supported_features': s.attributes.supported_features | default(none),
+    'brightness': s.attributes.brightness | default(none),
+    'current_position': s.attributes.current_position | default(none),
+    'restored': s.attributes.restored | default(none)
+  }
+}] -%}
+{%- endfor -%}
+{%- endfor -%}
+{{ ns.items | to_json }}`;
+
+export function buildCurlStatesSnippet(rawUrl?: string): string {
+  const validation = validateHaBaseUrl(rawUrl ?? '');
+  const baseUrl = validation.ok ? validation.url : 'http://homeassistant.local:8123';
+  const endpoint = `${baseUrl}/api/states`;
+  return `curl -sS -H "Authorization: Bearer <YOUR_HA_TOKEN>" "${endpoint}" > ha-states.json`;
+}
+
+export type ParseHaSnapshotResult =
+  | {
+      ok: true;
+      entities: HaCatalogEntity[];
+      totalRawStates: number;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: 'Paste the JSON output from Home Assistant or upload a .json file.',
+    };
+  }
+
+  const fenceMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  const unwrapped = (fenceMatch ? fenceMatch[1] : trimmed).trim();
+
+  if (!unwrapped) {
+    return {
+      ok: false,
+      error: 'Paste the JSON output from Home Assistant or upload a .json file.',
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(unwrapped);
+  } catch {
+    if (unwrapped.includes('{%') || unwrapped.includes('{{')) {
+      return {
+        ok: false,
+        error:
+          'It looks like you pasted the Jinja2 template itself. Paste it into Home Assistant → Developer Tools → Template first, then copy the rendered JSON array on the right.',
+      };
+    }
+
+    return {
+      ok: false,
+      error:
+        'Invalid JSON. Copy the full JSON array (starting with [ and ending with ]) from Home Assistant.',
+    };
+  }
+
+  const arrayPayload = Array.isArray(parsed)
+    ? parsed
+    : isPlainRecord(parsed) && Array.isArray(parsed.states)
+      ? parsed.states
+      : isPlainRecord(parsed) && Array.isArray(parsed.entities)
+        ? parsed.entities
+        : null;
+
+  if (!arrayPayload) {
+    return {
+      ok: false,
+      error:
+        'Expected a JSON array of Home Assistant entity states (from Developer Tools → Template or /api/states).',
+    };
+  }
+
+  const normalized = normalizeHaStatesPayload(arrayPayload);
+  if (!normalized) {
+    return {
+      ok: false,
+      error:
+        'Expected a JSON array of Home Assistant entity states (from Developer Tools → Template or /api/states).',
+    };
+  }
+
+  if (normalized.entities.length === 0) {
+    return {
+      ok: false,
+      error:
+        'No supported entities found in this JSON snapshot. Supported domains: light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.',
+    };
+  }
+
+  return {
+    ok: true,
+    entities: normalized.entities,
+    totalRawStates: normalized.totalRawStates,
+  };
+}
+
 function humanizeObjectId(objectId: string): string {
   const words = objectId
     .split(/[_-]+/)

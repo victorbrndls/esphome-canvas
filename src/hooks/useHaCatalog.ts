@@ -3,7 +3,9 @@ import { HaCatalogEntity, MOCK_HA_ENTITIES } from '../data/mockEntities';
 import {
   FetchHaStatesResult,
   HaConnectionError,
+  ParseHaSnapshotResult,
   fetchHaStates,
+  parseHaStatesSnapshotJson,
 } from '../services/haClient';
 import {
   HaCredentials,
@@ -11,32 +13,47 @@ import {
   readHaCredentials,
   saveHaCredentials,
 } from '../storage/haCredentialsStorage';
+import {
+  StoredHaSnapshot,
+  clearHaSnapshot,
+  readHaSnapshot,
+  saveHaSnapshot,
+} from '../storage/haSnapshotStorage';
 
 export type HaConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+export type HaCatalogMode = 'mock' | 'live' | 'snapshot';
 
 export interface HaCatalogState {
   status: HaConnectionStatus;
-  mode: 'mock' | 'live';
+  mode: HaCatalogMode;
   haUrl: string | null;
   entities: HaCatalogEntity[];
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
   error: HaConnectionError | null;
   lastSyncedAt: string | null;
   connect: (url: string, token: string) => Promise<FetchHaStatesResult>;
+  importSnapshot: (rawJson: string) => ParseHaSnapshotResult;
   refresh: () => Promise<FetchHaStatesResult | null>;
   disconnect: () => void;
 }
 
 export function useHaCatalog(): HaCatalogState {
   const initialCredentials = useMemo(() => readHaCredentials(), []);
+  const initialSnapshot = useMemo(
+    () => (initialCredentials ? null : readHaSnapshot()),
+    [initialCredentials]
+  );
 
   const [status, setStatus] = useState<HaConnectionStatus>(() =>
-    initialCredentials ? 'connecting' : 'disconnected'
+    initialCredentials ? 'connecting' : initialSnapshot ? 'connected' : 'disconnected'
   );
   const [haUrl, setHaUrl] = useState<string | null>(() => initialCredentials?.url ?? null);
   const [liveEntities, setLiveEntities] = useState<HaCatalogEntity[] | null>(null);
+  const [snapshotData, setSnapshotData] = useState<StoredHaSnapshot | null>(initialSnapshot);
   const [error, setError] = useState<HaConnectionError | null>(null);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
+    () => initialSnapshot?.importedAt ?? null
+  );
 
   const attemptRef = useRef<HaCredentials | null>(initialCredentials);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -68,6 +85,8 @@ export function useHaCatalog(): HaCatalogState {
 
     if (result.ok) {
       const saved = saveHaCredentials({ url: result.url, token });
+      clearHaSnapshot();
+      setSnapshotData(null);
       attemptRef.current = saved;
       setHaUrl(saved.url);
       setLiveEntities(result.entities);
@@ -104,6 +123,35 @@ export function useHaCatalog(): HaCatalogState {
     [runFetch]
   );
 
+  const importSnapshot = useCallback((rawJson: string): ParseHaSnapshotResult => {
+    const parsed = parseHaStatesSnapshotJson(rawJson);
+    if (!parsed.ok) {
+      return parsed;
+    }
+
+    requestGenRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+
+    attemptRef.current = null;
+    clearHaCredentials();
+    setHaUrl(null);
+    setLiveEntities(null);
+
+    const saved = saveHaSnapshot({
+      entities: parsed.entities,
+      totalRawStates: parsed.totalRawStates,
+    });
+    setSnapshotData(saved);
+    setStatus('connected');
+    setError(null);
+    setLastSyncedAt(saved.importedAt);
+
+    return parsed;
+  }, []);
+
   const refresh = useCallback(async (): Promise<FetchHaStatesResult | null> => {
     const active = attemptRef.current ?? readHaCredentials();
     if (!active) {
@@ -120,15 +168,18 @@ export function useHaCatalog(): HaCatalogState {
     }
     attemptRef.current = null;
     clearHaCredentials();
+    clearHaSnapshot();
     setHaUrl(null);
     setLiveEntities(null);
+    setSnapshotData(null);
     setError(null);
     setLastSyncedAt(null);
     setStatus('disconnected');
   }, []);
 
-  const mode: 'mock' | 'live' = liveEntities !== null ? 'live' : 'mock';
-  const entities = liveEntities ?? MOCK_HA_ENTITIES;
+  const mode: HaCatalogMode =
+    liveEntities !== null ? 'live' : snapshotData !== null ? 'snapshot' : 'mock';
+  const entities = liveEntities ?? snapshotData?.entities ?? MOCK_HA_ENTITIES;
 
   const entitiesById = useMemo(() => {
     const map = new Map<string, HaCatalogEntity>();
@@ -147,6 +198,7 @@ export function useHaCatalog(): HaCatalogState {
     error,
     lastSyncedAt,
     connect,
+    importSnapshot,
     refresh,
     disconnect,
   };

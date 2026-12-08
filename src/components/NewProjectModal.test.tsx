@@ -24,14 +24,26 @@ function createMockHaCatalog(overrides: Partial<HaCatalogState> = {}): HaCatalog
       entities: [],
       totalRawStates: 0,
     })),
+    importSnapshot: vi.fn(() => ({
+      ok: true as const,
+      entities: [],
+      totalRawStates: 0,
+    })),
     refresh: vi.fn(async () => null),
     disconnect: vi.fn(),
     ...overrides,
   };
 }
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+function setInputValue(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+) {
+  const proto =
+    input instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
   setter?.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -193,6 +205,69 @@ describe('NewProjectModal 3-step onboarding', () => {
     });
 
     expect(connectMock).toHaveBeenCalledWith('http://ha.local:8123', 'valid-token');
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports importing an Entity Snapshot and inspecting the HACS planned tab on Step 3', async () => {
+    const onCreate = vi.fn<(values: NewProjectFormValues) => void>();
+    const importSnapshotMock = vi
+      .fn<HaCatalogState['importSnapshot']>()
+      .mockReturnValueOnce({
+        ok: false,
+        error: 'Invalid JSON.',
+      })
+      .mockReturnValueOnce({
+        ok: true,
+        entities: [],
+        totalRawStates: 1,
+      });
+
+    const haCatalog = createMockHaCatalog({ importSnapshot: importSnapshotMock });
+
+    await act(async () => {
+      root.render(
+        <NewProjectModal
+          isOpen
+          haCatalog={haCatalog}
+          onClose={vi.fn()}
+          onCreate={onCreate}
+        />
+      );
+    });
+
+    await act(async () => {
+      findButtonByText(container, 'Next: Settings').click();
+    });
+    await act(async () => {
+      findButtonByText(container, 'Next: Home Assistant').click();
+    });
+
+    await act(async () => {
+      findButtonByText(container, 'HACS').click();
+    });
+    expect(container.textContent).toContain('TODO · COMING SOON');
+
+    await act(async () => {
+      findButtonByText(container, 'Entity Snapshot').click();
+    });
+
+    const textarea = container.querySelector('#ha-snapshot-json') as HTMLTextAreaElement;
+    await act(async () => {
+      setInputValue(textarea, '{not-json');
+    });
+    await act(async () => {
+      findButtonByText(container, 'Import & Create Project').click();
+    });
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Invalid JSON.');
+
+    await act(async () => {
+      setInputValue(textarea, '[{"entity_id":"light.hall","state":"on"}]');
+    });
+    await act(async () => {
+      findButtonByText(container, 'Import & Create Project').click();
+    });
+    expect(importSnapshotMock).toHaveBeenCalledTimes(2);
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
 });

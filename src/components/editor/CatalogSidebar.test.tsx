@@ -3,6 +3,7 @@ import { Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useHaCatalog } from '../../hooks/useHaCatalog';
 import { HA_TOKEN_STORAGE_KEY, HA_URL_STORAGE_KEY } from '../../storage/haCredentialsStorage';
+import { HA_SNAPSHOT_STORAGE_KEY } from '../../storage/haSnapshotStorage';
 import {
   CatalogSidebar,
   DEFAULT_LEFT_SIDEBAR_WIDTH,
@@ -14,8 +15,15 @@ import { DRAG_MIME_TYPE } from './dragTypes';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+function setInputValue(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+) {
+  const proto =
+    input instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
   setter?.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -119,10 +127,13 @@ describe('CatalogSidebar live HA connection controls', () => {
     expect(container.textContent).toContain('Mock HA Catalog');
     expect(container.textContent).toContain('Ceiling Light');
 
-    // Open Connect HA form and submit credentials
+    // Open Connect HA picker modal and submit live API credentials
     await act(async () => {
       findButtonByText(container, 'Connect HA').click();
     });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
 
     const urlInput = container.querySelector('#sidebar-ha-url') as HTMLInputElement;
     const tokenInput = container.querySelector('#sidebar-ha-token') as HTMLInputElement;
@@ -133,9 +144,10 @@ describe('CatalogSidebar live HA connection controls', () => {
     });
 
     await act(async () => {
-      findButtonByText(container, 'Connect').click();
+      findButtonByText(dialog as HTMLElement, 'Connect').click();
     });
 
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.textContent).toContain('Live HA (1)');
     expect(container.textContent).toContain('Churrasqueira Dimmer');
     expect(localStorage.getItem(HA_URL_STORAGE_KEY)).toBe('http://homeassistant.local:8123');
@@ -387,5 +399,84 @@ describe('CatalogSidebar live HA connection controls', () => {
     });
     expect(container.textContent).toContain('All (1)');
     expect(container.textContent).not.toContain('Plug (A) Identify');
+  });
+
+  it('imports an Entity Snapshot from the connection picker modal, persists it, shows HACS TODO tab, and disconnects back to mock', async () => {
+    await act(async () => {
+      root.render(<SidebarHarness />);
+    });
+
+    await act(async () => {
+      findButtonByText(container, 'Connect HA').click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('HTTPS / Live API');
+    expect(dialog.textContent).toContain('Entity Snapshot');
+    expect(dialog.textContent).toContain('HACS');
+
+    // Inspect HACS Planned tab
+    await act(async () => {
+      findButtonByText(dialog, 'HACS').click();
+    });
+    expect(dialog.textContent).toContain('TODO · COMING SOON');
+    expect(dialog.textContent).toContain('Run ESPHome Canvas directly inside Home Assistant');
+
+    // Jump to Entity Snapshot via the HACS shortcut button
+    await act(async () => {
+      findButtonByText(dialog, 'Use Entity Snapshot now').click();
+    });
+
+    const snapshotTextarea = dialog.querySelector('#ha-snapshot-json') as HTMLTextAreaElement;
+    expect(snapshotTextarea).not.toBeNull();
+
+    await act(async () => {
+      setInputValue(
+        snapshotTextarea,
+        JSON.stringify([
+          {
+            entity_id: 'light.patio_pergola',
+            state: 'on',
+            attributes: {
+              friendly_name: 'Patio Pergola',
+              supported_color_modes: ['brightness'],
+              brightness: 153,
+            },
+          },
+        ])
+      );
+    });
+
+    await act(async () => {
+      findButtonByText(dialog, 'Import Entities').click();
+    });
+
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain('HA Snapshot (1)');
+    expect(container.textContent).toContain('Patio Pergola');
+    expect(localStorage.getItem(HA_SNAPSHOT_STORAGE_KEY)).not.toBeNull();
+
+    // Remount restores snapshot without hitting network
+    act(() => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<SidebarHarness />);
+    });
+    expect(container.textContent).toContain('HA Snapshot (1)');
+    expect(container.textContent).toContain('Patio Pergola');
+
+    // Disconnect clears snapshot and restores Mock HA Catalog
+    const disconnectBtn = container.querySelector(
+      'button[aria-label="Disconnect Home Assistant"]'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      disconnectBtn.click();
+    });
+
+    expect(container.textContent).toContain('Mock HA Catalog');
+    expect(localStorage.getItem(HA_SNAPSHOT_STORAGE_KEY)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   mdiAlertCircleOutline,
   mdiCheck,
+  mdiCodeTags,
   mdiContentCopy,
   mdiLinkOff,
   mdiPencilOutline,
@@ -17,6 +18,7 @@ interface HaConnectionErrorCardProps {
   isRetrying?: boolean;
   onRetry?: () => void;
   onEdit?: () => void;
+  onUseSnapshot?: () => void;
   onDisconnect?: () => void;
 }
 
@@ -27,10 +29,14 @@ export function HaConnectionErrorCard({
   isRetrying = false,
   onRetry,
   onEdit,
+  onUseSnapshot,
   onDisconnect,
 }: HaConnectionErrorCardProps) {
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const isLight = appearance === 'light';
+  const showSnapshotAction =
+    Boolean(onUseSnapshot) &&
+    (error.kind === 'mixed_content' || error.kind === 'cors_or_network');
 
   const handleCopySnippet = async () => {
     if (!error.corsOriginSnippet) {
@@ -127,8 +133,22 @@ export function HaConnectionErrorCard({
             </div>
           )}
 
-          {(onRetry || onEdit || onDisconnect) && (
+          {(onRetry || onEdit || onDisconnect || showSnapshotAction) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {showSnapshotAction && (
+                <button
+                  type="button"
+                  onClick={onUseSnapshot}
+                  className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-medium transition ${
+                    isLight
+                      ? 'border-[#07060c] bg-[#07060c] text-[#f2f3f5] hover:bg-[#1a1826]'
+                      : 'border-white/20 bg-[#f2f3f5] text-[#07060c] hover:bg-white'
+                  }`}
+                >
+                  <MdiIcon path={mdiCodeTags} size={13} />
+                  Use Entity Snapshot
+                </button>
+              )}
               {onRetry && (
                 <button
                   type="button"

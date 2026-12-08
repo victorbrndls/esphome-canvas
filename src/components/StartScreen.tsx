@@ -9,6 +9,7 @@ import {
   mdiDownload,
   mdiFolderOpenOutline,
   mdiLanConnect,
+  mdiLinkVariant,
   mdiPlus,
   mdiTrashCanOutline,
   mdiTuneVariant,
@@ -30,6 +31,7 @@ import {
 } from '../storage/projectStorage';
 import { THEME_PALETTES } from '../tokens/designTokens';
 import { CanvasProject, ThemeMode, createNewProject } from '../types/project';
+import { HaConnectionModal } from './HaConnectionModal';
 import { InteractiveHeroPanel } from './InteractiveHeroPanel';
 import { MdiIcon } from './MdiIcon';
 import { NewProjectFormValues, NewProjectModal } from './NewProjectModal';
@@ -223,6 +225,7 @@ interface StartScreenProps {
 export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
   const [projects, setProjects] = useState<CanvasProject[]>(() => listProjects());
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [isHaModalOpen, setIsHaModalOpen] = useState(false);
   const [modalBoardId, setModalBoardId] = useState<string | undefined>(undefined);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -353,12 +356,28 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {haCatalog.mode === 'live' && (
-              <span className="stitch-mono inline-flex items-center gap-1.5 rounded-full border border-[#07060c]/12 bg-[#f2f3f5] px-2.5 py-1 text-[11px] text-[#07060c]/80">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
-                HA LIVE ({haCatalog.entities.length})
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => setIsHaModalOpen(true)}
+              className="stitch-mono inline-flex items-center gap-1.5 rounded-full border border-[#07060c]/15 bg-[#f2f3f5] px-3 py-1.5 text-[11px] text-[#07060c]/85 transition hover:border-[#07060c]/30 hover:bg-white"
+            >
+              {haCatalog.mode === 'live' ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                  HA LIVE ({haCatalog.entities.length})
+                </>
+              ) : haCatalog.mode === 'snapshot' ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#4f44e1]" aria-hidden="true" />
+                  HA SNAPSHOT ({haCatalog.entities.length})
+                </>
+              ) : (
+                <>
+                  <MdiIcon path={mdiLinkVariant} size={13} />
+                  Connect HA
+                </>
+              )}
+            </button>
 
             {projects.length > 0 && (
               <a
@@ -966,6 +985,13 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
         initialBoardId={modalBoardId}
         onClose={() => setIsNewModalOpen(false)}
         onCreate={handleCreateProject}
+      />
+
+      <HaConnectionModal
+        isOpen={isHaModalOpen}
+        haCatalog={haCatalog}
+        appearance="light"
+        onClose={() => setIsHaModalOpen(false)}
       />
     </div>
   );
