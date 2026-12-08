@@ -265,49 +265,52 @@ export function CatalogSidebar({
   return (
     <aside
       style={{ width: sidebarWidth }}
-      className="relative flex shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/90"
+      className="relative flex shrink-0 flex-col rounded-[22px] border border-white/[0.09] bg-[#12141a]"
     >
       {/* Entities Section */}
       <div className="flex min-h-0 flex-1 flex-col p-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          <h2 className="stitch-mono text-[11px] font-normal uppercase tracking-[0.14em] text-[#f2f3f5]/76">
             Entities
           </h2>
           {isLive ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+            <span className="stitch-mono inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Live HA ({haCatalog.entities.length})
             </span>
           ) : (
-            <span className="shrink-0 rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+            <span className="stitch-mono shrink-0 rounded-full border border-white/[0.1] bg-[#191c24] px-2.5 py-0.5 text-[10px] text-[#f2f3f5]/70">
               Mock HA Catalog
             </span>
           )}
         </div>
 
         {/* Live HA Connection Bar / Inline Form */}
-        <div className="mt-2.5 space-y-2">
+        <div className="mt-3 space-y-2">
           {showConnectForm ? (
             <form
               onSubmit={handleConnectSubmit}
-              className="space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"
+              className="space-y-3 rounded-[18px] border border-white/[0.1] bg-[#191c24] p-3.5"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-zinc-200">
+                <span className="stitch-mono text-[11px] uppercase tracking-[0.12em] text-[#f2f3f5]/85">
                   Connect Home Assistant
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowConnectForm(false)}
                   aria-label="Close Home Assistant connection form"
-                  className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                  className="rounded-full p-1 text-[#f2f3f5]/50 transition hover:bg-white/[0.08] hover:text-[#f2f3f5]"
                 >
                   <MdiIcon path={mdiClose} size={14} />
                 </button>
               </div>
 
               <div>
-                <label htmlFor="sidebar-ha-url" className="block text-[10px] font-medium text-zinc-400">
+                <label
+                  htmlFor="sidebar-ha-url"
+                  className="stitch-mono block text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/60"
+                >
                   HA_URL
                 </label>
                 <input
@@ -316,28 +319,31 @@ export function CatalogSidebar({
                   value={urlDraft}
                   onChange={(event) => setUrlDraft(event.target.value)}
                   placeholder="http://homeassistant.local:8123"
-                  className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-amber-500/70"
+                  className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/32 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
                 />
               </div>
 
               <div>
-                <label htmlFor="sidebar-ha-token" className="block text-[10px] font-medium text-zinc-400">
+                <label
+                  htmlFor="sidebar-ha-token"
+                  className="stitch-mono block text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/60"
+                >
                   HA_TOKEN (Long-Lived Access Token)
                 </label>
-                <div className="relative mt-1">
+                <div className="relative mt-1.5">
                   <input
                     id="sidebar-ha-token"
                     type={showToken ? 'text' : 'password'}
                     value={tokenDraft}
                     onChange={(event) => setTokenDraft(event.target.value)}
                     placeholder="Paste Bearer token..."
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pr-8 pl-2.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-amber-500/70"
+                    className="stitch-mono w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] py-1.5 pr-8 pl-3 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/32 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
                   />
                   <button
                     type="button"
                     onClick={() => setShowToken((prev) => !prev)}
                     aria-label={showToken ? 'Hide token' : 'Show token'}
-                    className="absolute top-1/2 right-2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#f2f3f5]/50 transition hover:text-[#f2f3f5]"
                   >
                     <MdiIcon path={showToken ? mdiEyeOffOutline : mdiEyeOutline} size={14} />
                   </button>
@@ -348,14 +354,14 @@ export function CatalogSidebar({
                 <button
                   type="button"
                   onClick={() => setShowConnectForm(false)}
-                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200"
+                  className="rounded-full border border-white/[0.12] bg-transparent px-3 py-1 text-[11px] font-medium text-[#f2f3f5]/72 transition hover:border-white/25 hover:text-[#f2f3f5]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isConnecting}
-                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1 text-[11px] font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#f2f3f5] px-3.5 py-1 text-[11px] font-medium text-[#07060c] transition hover:bg-white disabled:opacity-50"
                 >
                   <MdiIcon path={mdiLinkVariant} size={13} />
                   {isConnecting ? 'Connecting...' : 'Connect'}
@@ -363,14 +369,14 @@ export function CatalogSidebar({
               </div>
             </form>
           ) : isLive && haCatalog.haUrl ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-100">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-[11px] text-emerald-100">
               <div className="flex min-w-0 items-center gap-1.5">
                 <MdiIcon
                   path={mdiCheckCircleOutline}
                   size={14}
                   className="shrink-0 text-emerald-400"
                 />
-                <span className="truncate font-mono text-[10px]" title={haCatalog.haUrl}>
+                <span className="stitch-mono truncate text-[10px]" title={haCatalog.haUrl}>
                   {formatHaHostDisplay(haCatalog.haUrl)}
                 </span>
               </div>
@@ -382,7 +388,7 @@ export function CatalogSidebar({
                   onClick={() => void haCatalog.refresh()}
                   title="Refresh live Home Assistant entities"
                   aria-label="Refresh Home Assistant entities"
-                  className="rounded-md border border-emerald-500/30 bg-zinc-950/60 p-1 text-emerald-200 transition hover:bg-zinc-900 disabled:opacity-50"
+                  className="rounded-full border border-emerald-400/30 bg-[#0b0c10]/70 p-1 text-emerald-200 transition hover:bg-[#191c24] disabled:opacity-50"
                 >
                   <MdiIcon
                     path={mdiRefresh}
@@ -395,7 +401,7 @@ export function CatalogSidebar({
                   onClick={openConnectForm}
                   title="Edit Home Assistant credentials"
                   aria-label="Edit Home Assistant credentials"
-                  className="rounded-md border border-zinc-700/80 bg-zinc-950/60 p-1 text-zinc-300 transition hover:bg-zinc-900 hover:text-zinc-100"
+                  className="rounded-full border border-white/[0.12] bg-[#0b0c10]/70 p-1 text-[#f2f3f5]/75 transition hover:border-white/25 hover:text-[#f2f3f5]"
                 >
                   <MdiIcon path={mdiPencilOutline} size={13} />
                 </button>
@@ -404,37 +410,37 @@ export function CatalogSidebar({
                   onClick={handleDisconnect}
                   title="Disconnect Home Assistant and clear browser credentials"
                   aria-label="Disconnect Home Assistant"
-                  className="rounded-md border border-zinc-700/80 bg-zinc-950/60 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-200"
+                  className="rounded-full border border-white/[0.12] bg-[#0b0c10]/70 px-2 py-0.5 text-[10px] font-medium text-[#f2f3f5]/75 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
                 >
                   Disconnect
                 </button>
               </div>
             </div>
           ) : isConnecting ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-2.5 py-2 text-[11px] text-zinc-300">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#191c24] px-3 py-2 text-[11px] text-[#f2f3f5]/80">
               <div className="flex min-w-0 items-center gap-1.5">
-                <MdiIcon path={mdiRefresh} size={14} className="shrink-0 animate-spin text-amber-400" />
+                <MdiIcon path={mdiRefresh} size={14} className="shrink-0 animate-spin text-[#7c74ff]" />
                 <span className="truncate">Connecting to Home Assistant...</span>
               </div>
               <button
                 type="button"
                 onClick={handleDisconnect}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:text-zinc-100"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-[#0b0c10] px-2.5 py-0.5 text-[10px] font-medium text-[#f2f3f5]/75 transition hover:text-[#f2f3f5]"
               >
                 <MdiIcon path={mdiLinkOff} size={12} />
                 Disconnect
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 px-2.5 py-2 text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#191c24]/75 px-3 py-2 text-[11px] text-[#f2f3f5]/65">
               <div className="flex min-w-0 items-center gap-1.5">
-                <MdiIcon path={mdiLinkVariant} size={14} className="shrink-0 text-zinc-500" />
+                <MdiIcon path={mdiLinkVariant} size={14} className="shrink-0 text-[#f2f3f5]/45" />
                 <span className="truncate">Offline mock catalog</span>
               </div>
               <button
                 type="button"
                 onClick={openConnectForm}
-                className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 transition hover:bg-amber-500 hover:text-zinc-950"
+                className="shrink-0 rounded-full border border-white/[0.16] bg-[#222631] px-2.5 py-0.5 text-[10px] font-medium text-[#f2f3f5] transition hover:border-white/30 hover:bg-[#f2f3f5] hover:text-[#07060c]"
               >
                 Connect HA
               </button>
@@ -458,7 +464,7 @@ export function CatalogSidebar({
           <MdiIcon
             path={mdiMagnify}
             size={16}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500"
+            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#f2f3f5]/42"
           />
           <input
             type="text"
@@ -466,14 +472,14 @@ export function CatalogSidebar({
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Search name or entity_id..."
             aria-label="Search entities"
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pr-8 pl-9 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+            className="w-full rounded-full border border-white/[0.1] bg-[#0b0c10] py-2 pr-8 pl-9 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/38 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear entity search"
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-0.5 text-[#f2f3f5]/50 transition hover:bg-white/[0.08] hover:text-[#f2f3f5]"
             >
               <MdiIcon path={mdiClose} size={14} />
             </button>
@@ -485,10 +491,10 @@ export function CatalogSidebar({
           <button
             type="button"
             onClick={() => setSelectedDomain('all')}
-            className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
               selectedDomain === 'all'
-                ? 'bg-amber-500 text-zinc-950'
-                : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                ? 'bg-[#f2f3f5] text-[#07060c]'
+                : 'border border-white/[0.08] bg-[#191c24] text-[#f2f3f5]/62 hover:border-white/[0.18] hover:text-[#f2f3f5]'
             }`}
           >
             All ({visiblePool.length})
@@ -501,10 +507,10 @@ export function CatalogSidebar({
                 key={domain}
                 type="button"
                 onClick={() => setSelectedDomain(domain)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                   isSelected
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                    ? 'bg-[#f2f3f5] text-[#07060c]'
+                    : 'border border-white/[0.08] bg-[#191c24] text-[#f2f3f5]/62 hover:border-white/[0.18] hover:text-[#f2f3f5]'
                 }`}
               >
                 {DOMAIN_DISPLAY_LABELS[domain]} ({count})
@@ -519,7 +525,7 @@ export function CatalogSidebar({
               type="button"
               aria-label="Toggle diagnostic and config entities"
               onClick={() => setHideDiagnostic((prev) => !prev)}
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-1 text-left text-[11px] font-medium text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
+              className="stitch-mono w-full rounded-full border border-white/[0.09] bg-[#191c24]/70 px-3 py-1 text-left text-[10px] text-[#f2f3f5]/62 transition hover:border-white/[0.18] hover:text-[#f2f3f5]"
             >
               {hideDiagnostic
                 ? `Config/diag hidden (${diagnosticCount}) · Show`
@@ -531,13 +537,13 @@ export function CatalogSidebar({
         {/* Entity List */}
         <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {filteredEntities.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 px-4 py-8 text-center">
-              <p className="text-xs font-medium text-zinc-300">
+            <div className="rounded-[18px] border border-dashed border-white/[0.12] bg-[#0b0c10]/60 px-4 py-8 text-center">
+              <p className="text-xs font-medium text-[#f2f3f5]/85">
                 {isLive && haCatalog.entities.length === 0
                   ? 'No supported entities found in Home Assistant'
                   : 'No matching entities'}
               </p>
-              <p className="mt-1 text-[11px] text-zinc-500">
+              <p className="mt-1 text-[11px] text-[#f2f3f5]/50">
                 {isLive && haCatalog.entities.length === 0
                   ? 'Supports light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.'
                   : hideDiagnostic && diagnosticCount > 0
@@ -559,26 +565,27 @@ export function CatalogSidebar({
                   draggable
                   onDragStart={(event) => handleDragStart(event, dragItem)}
                   onDragEnd={onEndDrag}
-                  className="group flex cursor-grab select-none items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 px-3 py-2.5 transition hover:border-zinc-700 hover:bg-zinc-900 active:cursor-grabbing"
+                  className="group flex cursor-grab select-none items-center justify-between gap-2 rounded-[16px] border border-white/[0.08] bg-[#181b22] px-3 py-2.5 transition hover:border-white/[0.18] hover:bg-[#1e222b] active:cursor-grabbing"
                 >
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 group-hover:text-amber-400">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0e1015] text-[#f2f3f5]/80 transition group-hover:border-[#7c74ff]/45 group-hover:text-white">
                       <MdiIcon path={resolveMdiPath(entity.icon)} size={17} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-zinc-100">
+                        <span className="truncate text-xs font-medium text-[#f2f3f5]">
                           {entity.friendlyName}
                         </span>
-                        <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
+                        <span className="stitch-mono shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[#f2f3f5]/72">
                           {blueprint.badgeLabel}
                         </span>
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
+                      <div className="stitch-mono mt-0.5 truncate text-[10px] text-[#f2f3f5]/45">
                         {entity.entityId}
                       </div>
-                      <div className="mt-1 truncate text-[10px] text-zinc-400">
-                        State: <span className="text-zinc-300">{formatEntityStatePreview(entity)}</span>
+                      <div className="mt-1 truncate text-[10px] text-[#f2f3f5]/52">
+                        State:{' '}
+                        <span className="text-[#f2f3f5]/78">{formatEntityStatePreview(entity)}</span>
                       </div>
                     </div>
                   </div>
@@ -588,7 +595,7 @@ export function CatalogSidebar({
                     onClick={() => onQuickAddEntity(entity)}
                     title={`Add ${entity.friendlyName} to canvas`}
                     aria-label={`Add ${entity.friendlyName} to canvas`}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 transition hover:border-amber-500/50 hover:bg-amber-500 hover:text-zinc-950"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-[#0e1015] text-[#f2f3f5]/70 transition hover:border-[#f2f3f5] hover:bg-[#f2f3f5] hover:text-[#07060c]"
                   >
                     <MdiIcon path={mdiPlus} size={15} />
                   </button>
@@ -612,13 +619,13 @@ export function CatalogSidebar({
         onPointerDown={handleResizePointerDown}
         onDoubleClick={() => updateSidebarWidth(DEFAULT_LEFT_SIDEBAR_WIDTH)}
         onKeyDown={handleResizeKeyDown}
-        className="group absolute inset-y-0 -right-1 z-20 flex w-2 cursor-col-resize touch-none items-stretch justify-center outline-none"
+        className="group absolute inset-y-4 -right-2 z-20 flex w-3 cursor-col-resize touch-none items-center justify-center outline-none"
       >
         <div
-          className={`w-0.5 transition-colors ${
+          className={`h-12 w-1 rounded-full transition-colors ${
             isResizing
-              ? 'bg-amber-400'
-              : 'bg-transparent group-hover:bg-amber-500/70 group-focus-visible:bg-amber-400'
+              ? 'bg-[#7c74ff]'
+              : 'bg-white/10 group-hover:bg-[#7c74ff]/80 group-focus-visible:bg-[#7c74ff]'
           }`}
         />
       </div>

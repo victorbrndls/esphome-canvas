@@ -193,44 +193,46 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   };
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#0b0c0f] text-zinc-100">
-      {/* Top Editor Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-800/90 bg-zinc-950 px-4">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="stitch-dark-shell flex h-screen flex-col gap-2.5 overflow-hidden bg-[#090a0d] p-2.5 text-[#f2f3f5]">
+      {/* Floating Capsule Top Bar */}
+      <header className="flex h-13 shrink-0 items-center justify-between gap-3 rounded-full border border-white/[0.09] bg-[#12141a]/95 px-3 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#191c24] px-3.5 py-1.5 text-xs font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
           >
             <MdiIcon path={mdiArrowLeft} size={15} />
             Projects
           </button>
 
-          <div className="h-5 w-px bg-zinc-800" />
+          <div className="h-4 w-px bg-white/10" />
 
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate text-sm font-semibold text-zinc-100">{project.name}</h1>
-            <span className="hidden rounded-md bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-400 sm:inline-block">
+            <h1 className="truncate text-[15px] font-normal tracking-[-0.015em] text-[#f2f3f5]">
+              {project.name}
+            </h1>
+            <span className="stitch-mono hidden rounded-full border border-white/[0.09] bg-[#191c24] px-2.5 py-0.5 text-[11px] text-[#f2f3f5]/70 sm:inline-block">
               {project.deviceName}
             </span>
-            <span className="hidden rounded-md border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 text-[11px] text-zinc-400 md:inline-block">
+            <span className="stitch-mono hidden rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[10px] uppercase tracking-[0.1em] text-[#f2f3f5]/58 md:inline-block">
               {board.model} · {board.width}×{board.height}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           {statusNotice ? (
             <span
               role="status"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/10 px-3 py-1 text-xs text-amber-200"
             >
               <MdiIcon path={mdiAlertCircleOutline} size={14} />
               {statusNotice}
             </span>
           ) : (
-            <span className="hidden items-center gap-1.5 text-xs text-emerald-400/90 sm:inline-flex">
-              <MdiIcon path={mdiCheckCircleOutline} size={15} />
+            <span className="stitch-mono hidden items-center gap-1.5 px-1.5 text-[11px] uppercase tracking-[0.12em] text-[#f2f3f5]/58 sm:inline-flex">
+              <MdiIcon path={mdiCheckCircleOutline} size={14} className="text-emerald-400" />
               Auto-saved
             </span>
           )}
@@ -238,7 +240,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           <button
             type="button"
             onClick={() => downloadProjectAsJson(project)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#191c24] px-3.5 py-1.5 text-xs font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
           >
             <MdiIcon path={mdiDownload} size={15} />
             Export JSON
@@ -248,7 +250,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
             type="button"
             onClick={() => downloadPanelYaml(project)}
             title="Download standalone panel.yaml"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#191c24] px-3.5 py-1.5 text-xs font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
           >
             <MdiIcon path={mdiCodeTags} size={15} />
             Export YAML
@@ -259,7 +261,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
             onClick={handleExportZip}
             disabled={isExportingZip}
             title="Download panel.yaml and secrets.yaml.example as a ZIP bundle"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:cursor-wait disabled:opacity-70"
+            className="stitch-cta-glow inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium disabled:cursor-wait disabled:opacity-70"
           >
             <MdiIcon path={mdiPackageVariantClosed} size={15} />
             {isExportingZip ? 'Exporting...' : 'Export ZIP'}
@@ -267,8 +269,8 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
         </div>
       </header>
 
-      {/* 3-Pane Editor Workspace */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* 3-Pane Floating Bento Workspace */}
+      <div className="flex min-h-0 flex-1 gap-2.5 overflow-hidden">
         <CatalogSidebar
           haCatalog={haCatalog}
           onStartDrag={setActiveDrag}

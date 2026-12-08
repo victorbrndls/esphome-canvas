@@ -1,7 +1,6 @@
-import { DragEvent, useMemo, useRef, useState } from 'react';
+import { DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   mdiAlertCircleOutline,
-  mdiChip,
   mdiCursorDefaultClickOutline,
   mdiGestureTap,
   mdiRefresh,
@@ -112,7 +111,9 @@ export function CanvasStage({
   const board = getBoardPreset(project.boardId);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [uncontrolledMode, setUncontrolledMode] = useState<CanvasMode>('edit');
+  const [stageContainerWidth, setStageContainerWidth] = useState<number>(0);
   const gridSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const bezelMeasureRef = useRef<HTMLDivElement | null>(null);
 
   const mode = controlledMode ?? uncontrolledMode;
   const setMode = (nextMode: CanvasMode) => {
@@ -130,6 +131,38 @@ export function CanvasStage({
     () => computeCanvasGeometry(board, project.grid, project.showHeader),
     [board, project.grid, project.showHeader]
   );
+
+  useEffect(() => {
+    const node = bezelMeasureRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    const updateWidth = () => {
+      if (node.clientWidth > 0) {
+        setStageContainerWidth(node.clientWidth);
+      }
+    };
+
+    updateWidth();
+    const observer = new ResizeObserver((entries) => {
+      const entryWidth = entries[0]?.contentRect.width ?? node.clientWidth;
+      if (entryWidth > 0) {
+        setStageContainerWidth(entryWidth);
+      }
+    });
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, []);
+
+  const bezelPadPx = 14;
+  const bezelWidth = geometry.screenWidth + bezelPadPx * 2;
+  const bezelHeight = geometry.screenHeight + bezelPadPx * 2;
+  const bezelScale =
+    stageContainerWidth > 0 ? Math.min(1, stageContainerWidth / bezelWidth) : 1;
+  const scaledBezelWidth = Math.round(bezelWidth * bezelScale);
+  const scaledBezelHeight = Math.round(bezelHeight * bezelScale);
 
   const simulation = usePanelSimulation({
     tiles,
@@ -317,20 +350,20 @@ export function CanvasStage({
 
   return (
     <main
-      className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-auto bg-[#0b0c0f] p-6"
+      className="stitch-bench-grid relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-auto rounded-[22px] border border-white/[0.07] bg-[#0c0e13] p-5"
       onClick={() => onSelectTile(null)}
     >
       {/* Stage Sub-toolbar */}
       <div
-        className="mb-3 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2"
+        className="mb-3.5 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center gap-2 text-xs text-zinc-400">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 font-medium text-zinc-200">
-            <MdiIcon path={mdiChip} size={14} className="text-amber-400" />
+        <div className="flex items-center gap-2 text-xs">
+          <span className="stitch-mono inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-[#14171f]/90 px-3 py-1 text-[11px] uppercase tracking-[0.1em] text-[#f2f3f5]/82">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#7c74ff]" aria-hidden="true" />
             {board.width}×{board.height}
           </span>
-          <span className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 font-medium text-zinc-300">
+          <span className="stitch-mono rounded-full border border-white/[0.1] bg-[#14171f]/90 px-3 py-1 text-[11px] uppercase tracking-[0.1em] text-[#f2f3f5]/70">
             {project.grid.cols}×{project.grid.rows} Grid
           </span>
         </div>
@@ -340,7 +373,7 @@ export function CanvasStage({
           <div
             role="group"
             aria-label="Canvas interaction mode"
-            className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1"
+            className="inline-flex items-center gap-0.5 rounded-full border border-white/[0.1] bg-[#14171f] p-0.5"
           >
             <button
               type="button"
@@ -349,10 +382,10 @@ export function CanvasStage({
                 simulation.closeDimmerModal();
                 setMode('edit');
               }}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
                 !isSimulate
-                  ? 'bg-amber-500/20 text-amber-300'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#f2f3f5] text-[#07060c]'
+                  : 'text-[#f2f3f5]/62 hover:text-[#f2f3f5]'
               }`}
             >
               <MdiIcon path={mdiCursorDefaultClickOutline} size={13} />
@@ -362,26 +395,29 @@ export function CanvasStage({
               type="button"
               aria-pressed={isSimulate}
               onClick={() => setMode('simulate')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
                 isSimulate
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#f2f3f5] text-[#07060c]'
+                  : 'text-[#f2f3f5]/62 hover:text-[#f2f3f5]'
               }`}
             >
+              {isSimulate && (
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              )}
               <MdiIcon path={mdiGestureTap} size={13} />
               Simulate
             </button>
           </div>
 
           {/* Theme Switcher */}
-          <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1">
+          <div className="inline-flex items-center gap-0.5 rounded-full border border-white/[0.1] bg-[#14171f] p-0.5">
             <button
               type="button"
               onClick={() => onThemeChange('dark')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition ${
                 isDark
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#f2f3f5] text-[#07060c]'
+                  : 'text-[#f2f3f5]/62 hover:text-[#f2f3f5]'
               }`}
             >
               <MdiIcon path={mdiWeatherNight} size={13} />
@@ -390,10 +426,10 @@ export function CanvasStage({
             <button
               type="button"
               onClick={() => onThemeChange('light')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition ${
                 !isDark
-                  ? 'bg-zinc-100 text-zinc-900'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#f2f3f5] text-[#07060c]'
+                  : 'text-[#f2f3f5]/62 hover:text-[#f2f3f5]'
               }`}
             >
               <MdiIcon path={mdiWhiteBalanceSunny} size={13} />
@@ -406,12 +442,12 @@ export function CanvasStage({
       {/* Simulation Controls Strip */}
       {isSimulate && (
         <div
-          className="mb-3 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-zinc-900/90 px-3 py-2 text-xs"
+          className="mb-3 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.1] bg-[#14171f]/95 px-3.5 py-2 text-xs"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-center gap-2">
-            <MdiIcon path={mdiAlertCircleOutline} size={14} className="text-amber-400" />
-            <label htmlFor="sim-unavailable-select" className="text-[11px] font-medium text-zinc-300">
+            <MdiIcon path={mdiAlertCircleOutline} size={14} className="text-[#7c74ff]" />
+            <label htmlFor="sim-unavailable-select" className="text-[11px] font-medium text-[#f2f3f5]/80">
               Unavailable Fault:
             </label>
             <select
@@ -419,7 +455,7 @@ export function CanvasStage({
               aria-label="Simulate unavailable fault"
               value={simulation.faultSelectionValue}
               onChange={(event) => simulation.setUnavailableFault(event.target.value)}
-              className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-amber-500/70"
+              className="rounded-full border border-white/[0.12] bg-[#0b0c10] px-3 py-1 text-[11px] text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
             >
               <option value="none">None (All online)</option>
               {faultTargetOptions.length > 0 && (
@@ -436,7 +472,7 @@ export function CanvasStage({
           <button
             type="button"
             onClick={simulation.resetSimulation}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#1c202a] px-3 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#252a36]"
           >
             <MdiIcon path={mdiRefresh} size={13} />
             Reset
@@ -446,27 +482,45 @@ export function CanvasStage({
 
       {/* Hardware Bezel + Exact Board Viewport (480x480) */}
       <div
-        className="rounded-[28px] border border-zinc-800 bg-zinc-900/90 p-4 shadow-2xl"
+        ref={bezelMeasureRef}
+        className="flex w-full justify-center"
         onClick={(event) => event.stopPropagation()}
       >
         <div
           style={{
-            width: geometry.screenWidth,
-            height: geometry.screenHeight,
-            borderRadius: GEOMETRY_TOKENS.screenRadiusPx,
-            backgroundColor: palette.screenBg,
-            borderColor: palette.screenBorder,
-            borderWidth: GEOMETRY_TOKENS.tileBorderWidthPx,
-            borderStyle: 'solid',
-            color: palette.textPrimary,
+            width: scaledBezelWidth,
+            height: scaledBezelHeight,
           }}
-          onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-              setDropPreview(null);
-            }
-          }}
-          className="relative flex flex-col overflow-hidden transition-colors"
+          className="relative shrink-0"
         >
+          <div
+            style={{
+              width: bezelWidth,
+              height: bezelHeight,
+              padding: bezelPadPx,
+              transform: bezelScale < 1 ? `scale(${bezelScale})` : undefined,
+              transformOrigin: 'top left',
+            }}
+            className="rounded-[28px] border border-white/[0.11] bg-[#16181f] shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-black/60"
+          >
+            <div
+              style={{
+                width: geometry.screenWidth,
+                height: geometry.screenHeight,
+                borderRadius: GEOMETRY_TOKENS.screenRadiusPx,
+                backgroundColor: palette.screenBg,
+                borderColor: palette.screenBorder,
+                borderWidth: GEOMETRY_TOKENS.tileBorderWidthPx,
+                borderStyle: 'solid',
+                color: palette.textPrimary,
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setDropPreview(null);
+                }
+              }}
+              className="relative flex flex-col overflow-hidden transition-colors"
+            >
           {/* Optional Slim Top Header */}
           {project.showHeader && (
             <header
@@ -632,10 +686,12 @@ export function CanvasStage({
               onClose={simulation.closeDimmerModal}
             />
           )}
+            </div>
+          </div>
         </div>
       </div>
 
-      <p className="mt-3 text-[11px] text-zinc-500">
+      <p className="stitch-mono mt-3.5 text-center text-[11px] text-[#f2f3f5]/48">
         {isSimulate
           ? 'Simulate mode: Tap to toggle · Hold 1×1 dimmers (400ms) for modal · Drag inline sliders'
           : 'Click empty space to edit Project Settings · Drag tiles to reposition · Resize in Inspector'}

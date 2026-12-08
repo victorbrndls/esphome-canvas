@@ -182,4 +182,31 @@ describe('CanvasEditor YAML & ZIP exports', () => {
     expect(downloads[1].filename).toBe('panel.yaml');
     expect(new TextDecoder().decode(await readBlobBytes(downloads[1].blob))).toBe(expectedYaml);
   });
+
+  it('mounts inside .stitch-dark-shell with .stitch-cta-glow reserved for Export ZIP and no TODO placeholders', async () => {
+    await act(async () => {
+      root.render(<EditorExportHarness />);
+    });
+
+    const shell = container.querySelector('.stitch-dark-shell');
+    expect(shell).not.toBeNull();
+
+    const glowButtons = Array.from(container.querySelectorAll('.stitch-cta-glow'));
+    expect(glowButtons).toHaveLength(1);
+    expect(glowButtons[0].textContent).toContain('Export ZIP');
+    expect(container.textContent).not.toContain('TODO');
+
+    // Quick-add a tile so it becomes selected and opens the Tile Inspector
+    const addCeilingBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add Ceiling Light to canvas"]'
+    );
+    expect(addCeilingBtn).not.toBeNull();
+
+    await act(async () => {
+      addCeilingBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Slot (0, 0) · 1×1');
+    expect(container.textContent).not.toContain('TODO');
+  });
 });

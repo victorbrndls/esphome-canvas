@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   mdiCheck,
   mdiCodeTags,
-  mdiCogOutline,
   mdiContentCopy,
   mdiDownload,
   mdiTrashCanOutline,
@@ -146,19 +145,19 @@ export function RightSidebar({
 
     return (
       <div className="space-y-5">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
           <div>
-            <span className="inline-flex items-center rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+            <span className="stitch-mono inline-flex items-center rounded-full border border-white/[0.14] bg-[#191c24] px-2.5 py-0.5 text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]">
               {TILE_TYPE_LABELS[tile.type]}
             </span>
-            <p className="mt-1 font-mono text-[10px] text-zinc-500">
+            <p className="stitch-mono mt-1.5 text-[11px] text-[#f2f3f5]/52">
               Slot ({tile.col}, {tile.row}) · {tile.colSpan}×{tile.rowSpan}
             </p>
           </div>
           <button
             type="button"
             onClick={() => onSelectTile(null)}
-            className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+            className="rounded-full border border-white/[0.12] bg-[#191c24] px-3 py-1 text-[11px] font-medium text-[#f2f3f5]/85 transition hover:border-white/25 hover:bg-[#222631] hover:text-white"
           >
             Project Settings
           </button>
@@ -166,7 +165,7 @@ export function RightSidebar({
 
         {/* Label */}
         <div>
-          <label htmlFor="tile-label-input" className="block text-xs font-medium text-zinc-300">
+          <label htmlFor="tile-label-input" className="block text-xs font-medium text-[#f2f3f5]/82">
             Label
           </label>
           <input
@@ -182,13 +181,13 @@ export function RightSidebar({
                 onUpdateTile(tile.id, (prev) => ({ ...prev, label: 'Tile' }));
               }
             }}
-            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+            className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
           />
         </div>
 
         {/* Entity ID */}
         <div>
-          <label htmlFor="tile-entity-input" className="block text-xs font-medium text-zinc-300">
+          <label htmlFor="tile-entity-input" className="block text-xs font-medium text-[#f2f3f5]/82">
             Entity ID
           </label>
           <input
@@ -232,7 +231,7 @@ export function RightSidebar({
                 return updated;
               });
             }}
-            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+            className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
           />
           <datalist id="mock-ha-entities-datalist">
             {catalogEntities.map((entity) => (
@@ -246,19 +245,19 @@ export function RightSidebar({
         {/* MDI Icon */}
         <div>
           <div className="flex items-center justify-between">
-            <label htmlFor="tile-icon-input" className="block text-xs font-medium text-zinc-300">
+            <label htmlFor="tile-icon-input" className="block text-xs font-medium text-[#f2f3f5]/82">
               MDI Icon
             </label>
             <button
               type="button"
               onClick={() => setShowIconPicker((prev) => !prev)}
-              className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
+              className="stitch-mono text-[10px] uppercase tracking-[0.1em] text-[#a5a0ff] transition hover:text-white"
             >
               {showIconPicker ? 'Hide Picker' : 'Browse Icons'}
             </button>
           </div>
           <div className="mt-1.5 flex items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-amber-400">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.1] bg-[#191c24] text-[#f2f3f5]">
               <MdiIcon path={resolveMdiPath(tile.icon)} size={19} />
             </div>
             <input
@@ -274,12 +273,12 @@ export function RightSidebar({
                 }
               }}
               placeholder="mdi:lightbulb"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+              className="stitch-mono w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
             />
           </div>
 
           {showIconPicker && (
-            <div className="mt-2 grid max-h-40 grid-cols-6 gap-1.5 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900/90 p-2">
+            <div className="mt-2 grid max-h-40 grid-cols-6 gap-1.5 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#191c24] p-2">
               {CURATED_MDI_ICONS.map((entry) => {
                 const isActive = tile.icon.trim().toLowerCase() === entry.id;
                 return (
@@ -292,10 +291,10 @@ export function RightSidebar({
                       onUpdateTile(tile.id, (prev) => ({ ...prev, icon: entry.id }));
                       setShowIconPicker(false);
                     }}
-                    className={`flex h-9 items-center justify-center rounded-lg border transition ${
+                    className={`flex h-9 items-center justify-center rounded-xl border transition ${
                       isActive
-                        ? 'border-amber-500/70 bg-amber-500/15 text-amber-300'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                        ? 'border-[#7c74ff] bg-[#7c74ff]/20 text-white'
+                        : 'border-white/[0.07] bg-[#0b0c10] text-[#f2f3f5]/75 hover:border-white/20 hover:text-white'
                     }`}
                   >
                     <MdiIcon path={entry.path} size={18} />
@@ -309,8 +308,10 @@ export function RightSidebar({
         {/* Size Selector (1x1, 2x1, 2x2) with overlap protection */}
         <div>
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-300">Tile Size</span>
-            <span className="text-[10px] text-zinc-500">On-canvas handles: TODO</span>
+            <span className="text-xs font-medium text-[#f2f3f5]/82">Tile Size</span>
+            <span className="stitch-mono text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/45">
+              GRID SPAN
+            </span>
           </div>
           <div className="mt-1.5 grid grid-cols-3 gap-2">
             {TILE_SIZE_OPTIONS.map((option) => {
@@ -345,15 +346,15 @@ export function RightSidebar({
                       rowSpan: placement.rowSpan,
                     }));
                   }}
-                  className={`flex flex-col items-center rounded-xl border px-2 py-2 text-center transition ${
+                  className={`flex flex-col items-center rounded-2xl border px-2 py-2.5 text-center transition ${
                     isCurrent
-                      ? 'border-amber-500/70 bg-amber-500/15 text-amber-200'
+                      ? 'border-[#f2f3f5] bg-[#f2f3f5] text-[#07060c]'
                       : isDisabled
-                        ? 'cursor-not-allowed border-zinc-800/60 bg-zinc-950/50 text-zinc-600'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                        ? 'cursor-not-allowed border-white/[0.05] bg-[#0b0c10]/60 text-[#f2f3f5]/28'
+                        : 'border-white/[0.1] bg-[#191c24] text-[#f2f3f5]/82 hover:border-white/25 hover:text-white'
                   }`}
                 >
-                  <span className="text-xs font-semibold">{option.label}</span>
+                  <span className="text-xs font-medium">{option.label}</span>
                   <span className="mt-0.5 text-[10px] opacity-75">
                     {isDisabled ? 'Blocked' : option.subtitle}
                   </span>
@@ -362,7 +363,7 @@ export function RightSidebar({
             })}
           </div>
           {tile.type === 'dimmer' && (
-            <p className="mt-1.5 text-[11px] text-zinc-400">
+            <p className="mt-2 text-[11px] leading-relaxed text-[#f2f3f5]/58">
               {currentPreset === '1x1'
                 ? '1×1 dimmers tap to toggle and long-press for the dimmer modal.'
                 : '2×1 / 2×2 dimmers automatically show an inline brightness slider.'}
@@ -371,23 +372,24 @@ export function RightSidebar({
         </div>
 
         {/* Tile Options */}
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/50 p-3 space-y-3">
+        <div className="space-y-3.5 rounded-[18px] border border-white/[0.08] bg-[#181b22]/85 p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-300">Tile Options</span>
-            <span className="text-[10px] text-zinc-500">More LVGL options: TODO</span>
+            <span className="stitch-mono text-[11px] uppercase tracking-[0.12em] text-[#f2f3f5]/75">
+              Tile Options
+            </span>
           </div>
 
           {isLightTile && canSwitchLightMode && (
             <div>
-              <span className="block text-[11px] text-zinc-400">Light Control Mode</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+              <span className="block text-[11px] text-[#f2f3f5]/60">Light Control Mode</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
                 <button
                   type="button"
                   onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'toggle' }))}
-                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full py-1.5 text-xs font-medium transition ${
                     tile.type === 'toggle'
-                      ? 'bg-zinc-800 text-zinc-100'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#f2f3f5] text-[#07060c]'
+                      : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                   }`}
                 >
                   Toggle
@@ -395,10 +397,10 @@ export function RightSidebar({
                 <button
                   type="button"
                   onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'dimmer' }))}
-                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full py-1.5 text-xs font-medium transition ${
                     tile.type === 'dimmer'
-                      ? 'bg-zinc-800 text-zinc-100'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#f2f3f5] text-[#07060c]'
+                      : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                   }`}
                 >
                   Dimmable
@@ -409,15 +411,15 @@ export function RightSidebar({
 
           {canSwitchAutomationMode && (
             <div>
-              <span className="block text-[11px] text-zinc-400">Automation Mode</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+              <span className="block text-[11px] text-[#f2f3f5]/60">Automation Mode</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
                 <button
                   type="button"
                   onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'toggle' }))}
-                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full py-1.5 text-xs font-medium transition ${
                     tile.type === 'toggle'
-                      ? 'bg-zinc-800 text-zinc-100'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#f2f3f5] text-[#07060c]'
+                      : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                   }`}
                 >
                   Toggle On/Off
@@ -425,10 +427,10 @@ export function RightSidebar({
                 <button
                   type="button"
                   onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'action' }))}
-                  className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full py-1.5 text-xs font-medium transition ${
                     tile.type === 'action'
-                      ? 'bg-zinc-800 text-zinc-100'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#f2f3f5] text-[#07060c]'
+                      : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                   }`}
                 >
                   Trigger Run
@@ -438,7 +440,7 @@ export function RightSidebar({
           )}
 
           {tile.type === 'cover' && (
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-zinc-300">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
               <span>Positioned blind (0–100% slider)</span>
               <input
                 type="checkbox"
@@ -452,7 +454,7 @@ export function RightSidebar({
                     },
                   }))
                 }
-                className="h-4 w-4 accent-amber-500"
+                className="h-4 w-4 accent-[#7c74ff]"
               />
             </label>
           )}
@@ -460,7 +462,7 @@ export function RightSidebar({
           {tile.type === 'sensor' && !isBinarySensorTile && (
             <div className="space-y-3">
               <div>
-                <label htmlFor="sensor-unit-input" className="block text-[11px] text-zinc-400">
+                <label htmlFor="sensor-unit-input" className="block text-[11px] text-[#f2f3f5]/60">
                   Unit of measurement
                 </label>
                 <input
@@ -478,12 +480,12 @@ export function RightSidebar({
                       },
                     }));
                   }}
-                  className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                  className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff]"
                 />
               </div>
 
               <div>
-                <label htmlFor="sensor-decimals-select" className="block text-[11px] text-zinc-400">
+                <label htmlFor="sensor-decimals-select" className="block text-[11px] text-[#f2f3f5]/60">
                   Decimal places
                 </label>
                 <select
@@ -507,7 +509,7 @@ export function RightSidebar({
                       };
                     });
                   }}
-                  className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                  className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
                 >
                   <option value="">Auto (max 2)</option>
                   <option value="0">0</option>
@@ -520,15 +522,17 @@ export function RightSidebar({
           )}
 
           {/* Display Content */}
-          <div className="space-y-2.5 border-t border-zinc-800/80 pt-3">
-            <span className="block text-[11px] font-medium text-zinc-300">Display Content</span>
+          <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+            <span className="stitch-mono block text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/68">
+              Display Content
+            </span>
 
             {tile.type === 'sensor' ? (
               <>
                 <div>
                   <label
                     htmlFor="tile-primary-content-select"
-                    className="block text-[11px] text-zinc-400"
+                    className="block text-[11px] text-[#f2f3f5]/60"
                   >
                     Primary value
                   </label>
@@ -542,7 +546,7 @@ export function RightSidebar({
                         'default'
                       )
                     }
-                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
                   >
                     <option value="default">State (Default)</option>
                     <option value="last_changed">Last changed</option>
@@ -555,7 +559,7 @@ export function RightSidebar({
                 <div>
                   <label
                     htmlFor="tile-badge-content-select"
-                    className="block text-[11px] text-zinc-400"
+                    className="block text-[11px] text-[#f2f3f5]/60"
                   >
                     Top-right label
                   </label>
@@ -569,7 +573,7 @@ export function RightSidebar({
                         'default'
                       )
                     }
-                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
                   >
                     <option value="default">Category (SENSOR / BINARY)</option>
                     <option value="state">State</option>
@@ -585,7 +589,7 @@ export function RightSidebar({
                 <div>
                   <label
                     htmlFor="tile-badge-content-select"
-                    className="block text-[11px] text-zinc-400"
+                    className="block text-[11px] text-[#f2f3f5]/60"
                   >
                     Top-right badge
                   </label>
@@ -599,7 +603,7 @@ export function RightSidebar({
                         'default'
                       )
                     }
-                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
                   >
                     <option value="default">{nonSensorBadgeDefaultLabel}</option>
                     {(tile.type === 'cover' || tile.type === 'action') && (
@@ -615,7 +619,7 @@ export function RightSidebar({
                 <div>
                   <label
                     htmlFor="tile-subtitle-content-select"
-                    className="block text-[11px] text-zinc-400"
+                    className="block text-[11px] text-[#f2f3f5]/60"
                   >
                     Subtitle
                   </label>
@@ -629,7 +633,7 @@ export function RightSidebar({
                         'default'
                       )
                     }
-                    className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
                   >
                     <option value="default">{nonSensorSubtitleDefaultLabel}</option>
                     <option value="state">State</option>
@@ -644,15 +648,15 @@ export function RightSidebar({
 
             {usesTimestamp && (
               <div className="space-y-1.5 pt-1">
-                <span className="block text-[11px] text-zinc-400">Time format</span>
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+                <span className="block text-[11px] text-[#f2f3f5]/60">Time format</span>
+                <div className="grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
                   <button
                     type="button"
                     onClick={() => updateTileOptionField('timestampFormat', 'relative', 'relative')}
-                    className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    className={`rounded-full py-1.5 text-xs font-medium transition ${
                       activeTimeFormat === 'relative'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                     }`}
                   >
                     Relative (5m ago)
@@ -660,16 +664,16 @@ export function RightSidebar({
                   <button
                     type="button"
                     onClick={() => updateTileOptionField('timestampFormat', 'clock', 'relative')}
-                    className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                    className={`rounded-full py-1.5 text-xs font-medium transition ${
                       activeTimeFormat === 'clock'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                     }`}
                   >
                     Clock (14:30)
                   </button>
                 </div>
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[11px] leading-relaxed text-[#f2f3f5]/48">
                   Preview uses live Home Assistant timestamps; panel firmware tracks state updates
                   via ha_time.
                 </p>
@@ -679,11 +683,11 @@ export function RightSidebar({
         </div>
 
         {/* Delete Tile */}
-        <div className="border-t border-zinc-800/80 pt-3">
+        <div className="border-t border-white/[0.08] pt-3.5">
           <button
             type="button"
             onClick={() => onDeleteTile(tile.id)}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:border-rose-500/50 hover:bg-rose-500/20"
+            className="flex w-full items-center justify-center gap-2 rounded-full border border-rose-400/30 bg-rose-500/10 px-4 py-2 text-xs font-medium text-rose-200 transition hover:border-rose-400/50 hover:bg-rose-500/20"
           >
             <MdiIcon path={mdiTrashCanOutline} size={16} />
             Delete Tile
@@ -700,19 +704,24 @@ export function RightSidebar({
 
     return (
       <div className="space-y-5">
-        <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">
-          <MdiIcon path={mdiCogOutline} size={18} className="text-amber-400" />
-          <div>
-            <h3 className="text-xs font-semibold text-zinc-100">Project Settings</h3>
-            <p className="text-[11px] text-zinc-400">
-              Select a tile on the canvas to edit its properties.
-            </p>
-          </div>
+        <div className="border-b border-white/[0.08] pb-3.5">
+          <span className="stitch-mono block text-[10px] uppercase tracking-[0.14em] text-[#f2f3f5]/55">
+            BOARD &amp; WORKSPACE
+          </span>
+          <h3 className="mt-1 text-base font-normal tracking-[-0.015em] text-[#f2f3f5]">
+            Project Settings
+          </h3>
+          <p className="mt-0.5 text-[11px] text-[#f2f3f5]/58">
+            Select a tile on the canvas to edit its properties.
+          </p>
         </div>
 
         {/* Project Name */}
         <div>
-          <label htmlFor="settings-project-name" className="block text-xs font-medium text-zinc-300">
+          <label
+            htmlFor="settings-project-name"
+            className="block text-xs font-medium text-[#f2f3f5]/82"
+          >
             Project Name
           </label>
           <input
@@ -735,13 +744,16 @@ export function RightSidebar({
                 onUpdateProject((prev) => ({ ...prev, name: trimmed }));
               }
             }}
-            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+            className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
           />
         </div>
 
         {/* Device Name */}
         <div>
-          <label htmlFor="settings-device-name" className="block text-xs font-medium text-zinc-300">
+          <label
+            htmlFor="settings-device-name"
+            className="block text-xs font-medium text-[#f2f3f5]/82"
+          >
             Device Name (ESPHome)
           </label>
           <input
@@ -756,19 +768,19 @@ export function RightSidebar({
                 onUpdateProject((prev) => ({ ...prev, deviceName: slug }));
               }
             }}
-            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/15"
+            className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
           />
-          <p className="mt-1 font-mono text-[10px] text-zinc-500">
+          <p className="stitch-mono mt-1.5 text-[10px] text-[#f2f3f5]/48">
             Host: {slugifyDeviceName(deviceDraft ?? project.deviceName)}.local
           </p>
         </div>
 
         {/* Grid Size */}
         <div>
-          <span className="block text-xs font-medium text-zinc-300">Grid Size</span>
+          <span className="block text-xs font-medium text-[#f2f3f5]/82">Grid Size</span>
           <div className="mt-1.5 grid grid-cols-2 gap-2.5">
             <div>
-              <label htmlFor="settings-grid-cols" className="block text-[11px] text-zinc-400">
+              <label htmlFor="settings-grid-cols" className="block text-[11px] text-[#f2f3f5]/60">
                 Columns (min {minCols})
               </label>
               <input
@@ -786,11 +798,11 @@ export function RightSidebar({
                     grid: { ...prev.grid, cols: clamped },
                   }));
                 }}
-                className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
               />
             </div>
             <div>
-              <label htmlFor="settings-grid-rows" className="block text-[11px] text-zinc-400">
+              <label htmlFor="settings-grid-rows" className="block text-[11px] text-[#f2f3f5]/60">
                 Rows (min {minRows})
               </label>
               <input
@@ -808,12 +820,12 @@ export function RightSidebar({
                     grid: { ...prev.grid, rows: clamped },
                   }));
                 }}
-                className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+                className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
               />
             </div>
           </div>
           {(minCols > 1 || minRows > 1) && (
-            <p className="mt-1.5 text-[10px] text-zinc-500">
+            <p className="mt-1.5 text-[10px] text-[#f2f3f5]/48">
               Minimum size is locked to {minCols}×{minRows} so placed tiles stay inside the grid.
             </p>
           )}
@@ -821,8 +833,8 @@ export function RightSidebar({
 
         {/* Top Header */}
         <div>
-          <span className="block text-xs font-medium text-zinc-300">Top Header</span>
-          <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-200">
+          <span className="block text-xs font-medium text-[#f2f3f5]/82">Top Header</span>
+          <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.1] bg-[#181b22] px-3 py-2.5 text-xs text-[#f2f3f5]">
             <span>Show slim top header bar</span>
             <input
               type="checkbox"
@@ -830,15 +842,15 @@ export function RightSidebar({
               onChange={(event) =>
                 onUpdateProject((prev) => ({ ...prev, showHeader: event.target.checked }))
               }
-              className="h-4 w-4 accent-amber-500"
+              className="h-4 w-4 accent-[#7c74ff]"
             />
           </label>
         </div>
 
         {/* Panel Theme */}
         <div>
-          <span className="block text-xs font-medium text-zinc-300">Panel Theme</span>
-          <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+          <span className="block text-xs font-medium text-[#f2f3f5]/82">Panel Theme</span>
+          <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
             {(['dark', 'light'] as ThemeMode[]).map((mode) => {
               const active = project.theme === mode;
               return (
@@ -846,8 +858,10 @@ export function RightSidebar({
                   key={mode}
                   type="button"
                   onClick={() => onUpdateProject((prev) => ({ ...prev, theme: mode }))}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
-                    active ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  className={`flex items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium transition ${
+                    active
+                      ? 'bg-[#f2f3f5] text-[#07060c]'
+                      : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
                   }`}
                 >
                   <MdiIcon
@@ -863,7 +877,10 @@ export function RightSidebar({
 
         {/* Idle Auto-Dim / Sleep Timeout */}
         <div>
-          <label htmlFor="settings-sleep-preset" className="block text-xs font-medium text-zinc-300">
+          <label
+            htmlFor="settings-sleep-preset"
+            className="block text-xs font-medium text-[#f2f3f5]/82"
+          >
             Idle Auto-Dim / Sleep Timeout
           </label>
           <select
@@ -876,7 +893,7 @@ export function RightSidebar({
               const seconds = Number.parseInt(event.target.value, 10);
               onUpdateProject((prev) => ({ ...prev, sleepTimeoutSeconds: seconds }));
             }}
-            className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+            className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
           >
             {SLEEP_TIMEOUT_PRESETS.map((preset) => (
               <option key={preset.value} value={preset.value}>
@@ -889,7 +906,7 @@ export function RightSidebar({
           </select>
 
           <div className="mt-2 flex items-center gap-2">
-            <label htmlFor="settings-sleep-seconds" className="text-[11px] text-zinc-400">
+            <label htmlFor="settings-sleep-seconds" className="text-[11px] text-[#f2f3f5]/60">
               Seconds (0–3600):
             </label>
             <input
@@ -904,7 +921,7 @@ export function RightSidebar({
                 const clamped = Math.min(3600, Math.max(0, parsed));
                 onUpdateProject((prev) => ({ ...prev, sleepTimeoutSeconds: clamped }));
               }}
-              className="w-24 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-amber-500/70"
+              className="stitch-mono w-24 rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
             />
           </div>
         </div>
@@ -913,17 +930,17 @@ export function RightSidebar({
   };
 
   return (
-    <aside className="flex w-96 shrink-0 flex-col border-l border-zinc-800/90 bg-zinc-950/90">
+    <aside className="flex w-96 shrink-0 flex-col rounded-[22px] border border-white/[0.09] bg-[#12141a]">
       {/* Tabs */}
-      <div className="border-b border-zinc-800/80 p-3">
-        <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+      <div className="border-b border-white/[0.08] p-3">
+        <div className="grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-1">
           <button
             type="button"
             onClick={() => setActiveTab('inspector')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium transition ${
               activeTab === 'inspector'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#f2f3f5] text-[#07060c]'
+                : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
             }`}
           >
             <MdiIcon path={mdiTuneVariant} size={15} />
@@ -932,10 +949,10 @@ export function RightSidebar({
           <button
             type="button"
             onClick={() => setActiveTab('yaml')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium transition ${
               activeTab === 'yaml'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#f2f3f5] text-[#07060c]'
+                : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
             }`}
           >
             <MdiIcon path={mdiCodeTags} size={15} />
@@ -956,8 +973,8 @@ export function RightSidebar({
           <div className="flex h-full flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-semibold text-zinc-200">panel.yaml</h3>
-                <p className="text-[11px] text-zinc-400">
+                <h3 className="stitch-mono text-xs font-medium text-[#f2f3f5]">panel.yaml</h3>
+                <p className="text-[11px] text-[#f2f3f5]/55">
                   Read-only live preview · Compilable ESPHome + LVGL
                 </p>
               </div>
@@ -966,7 +983,7 @@ export function RightSidebar({
                   type="button"
                   onClick={() => downloadPanelYaml(project)}
                   title="Download standalone panel.yaml"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#191c24] px-3 py-1.5 text-xs font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
                 >
                   <MdiIcon path={mdiDownload} size={14} />
                   Download
@@ -974,7 +991,7 @@ export function RightSidebar({
                 <button
                   type="button"
                   onClick={handleCopyYaml}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#191c24] px-3 py-1.5 text-xs font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
                 >
                   <MdiIcon path={copiedYaml ? mdiCheck : mdiContentCopy} size={14} />
                   {copiedYaml ? 'Copied' : 'Copy'}
@@ -982,7 +999,7 @@ export function RightSidebar({
               </div>
             </div>
 
-            <pre className="min-h-0 flex-1 overflow-auto rounded-xl border border-zinc-800 bg-[#090a0d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300 select-all">
+            <pre className="stitch-mono min-h-0 flex-1 overflow-auto rounded-[16px] border border-white/10 bg-[#08090c] p-3.5 text-[11px] leading-relaxed text-[#d9f7f3] select-all">
               <code>{liveYaml}</code>
             </pre>
           </div>

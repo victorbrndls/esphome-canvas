@@ -1008,9 +1008,9 @@ export function TileCard({
 
   const selectionRingClass =
     !isSimulate && isSelected
-      ? 'ring-2 ring-amber-500 ring-offset-2 ring-offset-transparent'
+      ? 'ring-2 ring-[#7c74ff] ring-offset-2 ring-offset-transparent'
       : !isSimulate
-        ? 'hover:ring-1 hover:ring-amber-500/50'
+        ? 'hover:ring-1 hover:ring-[#7c74ff]/55'
         : '';
 
   return (

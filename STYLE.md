@@ -11,7 +11,7 @@ ESPHome Canvas intentionally separates its **Starter / Onboarding Shell** from t
 | Surface | Palette & Role | Where Used |
 | --- | --- | --- |
 | **Product & Onboarding Shell (`.stitch-shell`)** | Light architectural stone-gray canvas (`#d9d9d9`), layered matte cards (`#e5e7ea`, `#f2f3f5`), obsidian ink (`#07060c`), crisp hairlines (`rgba(7, 6, 12, 0.14)`). | `StartScreen.tsx`, `NewProjectModal.tsx`, `InteractiveHeroPanel.tsx` outer chrome, `HaConnectionErrorCard.tsx` (`appearance="light"`). |
-| **Canvas Studio (`#0b0c0f`)** | Neutral dark hardware-bench studio so the simulated 480×480 display bezel stands out clearly in both Dark and Light LVGL modes. | `CanvasEditor.tsx`, `CatalogSidebar.tsx`, `RightSidebar.tsx`, `CanvasStage.tsx`. |
+| **Canvas Studio (`.stitch-dark-shell`)** | Floating dark Stitch bento studio (`#090a0d` ground, `.stitch-bench-grid` drafting bench `#0c0e13`, `#12141a` rounded-`[22px]` side panes, `#191c24` elevated controls, `#0b0c10` sunken wells) so the simulated 480×480 display bezel stays focal in both Dark and Light LVGL modes. | `CanvasEditor.tsx`, `CatalogSidebar.tsx`, `RightSidebar.tsx`, `CanvasStage.tsx`, `HaConnectionErrorCard.tsx` (`appearance="dark"`). |
 | **1:1 LVGL Panel Tokens (`src/tokens/designTokens.ts`)** | Exact compile-time Dark (`#101216`) and Light (`#F3F4F6`) panel colors, `GEOMETRY_TOKENS`, `INTER_FONT_TOKENS`, and `MDI_FONT_TOKENS`. | `TileCard.tsx`, `DimmerModal.tsx`, `yamlGenerator.ts`. **Never modify hardware tokens for web decoration—they govern 1:1 firmware parity.** |
 
 ---
@@ -37,6 +37,23 @@ ESPHome Canvas intentionally separates its **Starter / Onboarding Shell** from t
   - Elevated pill: `bg-[#f2f3f5] border border-[#07060c]/15 text-[#07060c] rounded-full`
   - Technical outline badge (`.stitch-outline-tag`): `1px solid #07060c`, uppercase monospace, `9999px` radius.
 - **Footer Wash (`.stitch-footer-aurora`)**: Subtle bottom pastel tint fading cleanly from `#d9d9d9`.
+
+---
+
+## 2B. Dark Studio Tokens (`.stitch-dark-shell` in `src/index.css`)
+
+The editor workspace uses a floating dark bento layout framed in `10px` (`gap-2.5 p-2.5`) channels over obsidian `#090a0d`:
+
+- **Studio Ground (`--stitch-dark-bg`)**: `#090a0d`.
+- **Floating Bento Panes (`--stitch-dark-container`)**: `#12141a` with `rounded-[22px]` (`rounded-full` for the floating top bar) and `border-white/[0.09]` hairlines.
+- **Drafting Bench (`.stitch-bench-grid`)**: `#0c0e13` with a `1px` architectural dot grid (`20px × 20px`, `rgba(255, 255, 255, 0.065)`) behind the `#16181f` hardware bezel (`rounded-[28px]`, `border-white/[0.11]`).
+- **Elevated Controls (`--stitch-dark-elevated`)**: `#191c24` / `#181b22` (`rounded-full` for pills/buttons, `rounded-[16px]` to `rounded-[18px]` for catalog cards and inspector sections).
+- **Sunken Input Wells & Tracks (`--stitch-dark-sunken`)**: `#0b0c10` (`rounded-full` for search & segmented tracks, `rounded-xl` for inspector inputs/selects).
+- **Color Discipline**:
+  - Active segmented tabs (`Inspector` / `Live YAML`, `Edit` / `Simulate`, `Dark` / `Light`, mode toggles), active domain filters, and selected tile size cards use inverted Stitch monochrome (`bg-[#f2f3f5] text-[#07060c]`) so studio chrome never competes with LVGL tile state colors (`amber`, `sky`, `indigo`).
+  - Reserve `.stitch-cta-glow` strictly for the single primary top-bar export CTA (`Export ZIP`).
+  - Use subtle dark-mode technical indigo (`#7c74ff`, `--stitch-dark-accent`) exclusively for focus rings, the left-sidebar resize guide, and the Edit-mode tile selection ring (`TileCard.tsx`).
+- **Live YAML Frame**: `#08090c` (`rounded-[16px]`, `border-white/10`) with `.stitch-mono` (`#d9f7f3`) code text.
 
 ---
 
