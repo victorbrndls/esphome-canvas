@@ -1,5 +1,5 @@
 import { DEFAULT_BOARD_ID } from './boards';
-import { CanvasProject, SCHEMA_VERSION, generateId } from '../types/project';
+import { CanvasProject, SCHEMA_VERSION, ThemeMode, generateId } from '../types/project';
 
 export function createSampleRoomProject(): CanvasProject {
   const now = new Date().toISOString();
@@ -70,6 +70,199 @@ export function createSampleRoomProject(): CanvasProject {
             rowSpan: 1,
             options: {
               unit: '°C',
+            },
+          },
+        ],
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Full 4×4 room panel layout showcasing every V1 tile archetype on the 480×480 Guition screen.
+ */
+export function createShowcaseRoomProject(theme: ThemeMode = 'dark'): CanvasProject {
+  const now = new Date().toISOString();
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: generateId('proj'),
+    name: 'Living Room',
+    deviceName: 'living-room-panel',
+    boardId: DEFAULT_BOARD_ID,
+    grid: {
+      cols: 4,
+      rows: 4,
+    },
+    showHeader: true,
+    theme,
+    sleepTimeoutSeconds: 120,
+    pages: [
+      {
+        id: 'page-main',
+        name: 'Living Room',
+        tiles: [
+          {
+            id: 'tile-ceiling-light',
+            type: 'toggle',
+            entityId: 'light.living_room_ceiling',
+            label: 'Ceiling Light',
+            icon: 'mdi:ceiling-light',
+            col: 0,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-floor-lamp',
+            type: 'dimmer',
+            entityId: 'light.living_room_lamp',
+            label: 'Floor Lamp',
+            icon: 'mdi:floor-lamp',
+            col: 1,
+            row: 0,
+            colSpan: 2,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-kitchen-island',
+            type: 'dimmer',
+            entityId: 'light.kitchen_island',
+            label: 'Island',
+            icon: 'mdi:brightness-6',
+            col: 3,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-window-blinds',
+            type: 'cover',
+            entityId: 'cover.living_room_blinds',
+            label: 'Window Blinds',
+            icon: 'mdi:blinds',
+            col: 0,
+            row: 1,
+            colSpan: 2,
+            rowSpan: 1,
+            options: {
+              supportsPosition: true,
+            },
+          },
+          {
+            id: 'tile-room-temp',
+            type: 'sensor',
+            entityId: 'sensor.living_room_temperature',
+            label: 'Room Temp',
+            icon: 'mdi:thermometer',
+            col: 2,
+            row: 1,
+            colSpan: 1,
+            rowSpan: 1,
+            options: {
+              unit: '°C',
+            },
+          },
+          {
+            id: 'tile-room-humidity',
+            type: 'sensor',
+            entityId: 'sensor.living_room_humidity',
+            label: 'Humidity',
+            icon: 'mdi:water-percent',
+            col: 3,
+            row: 1,
+            colSpan: 1,
+            rowSpan: 1,
+            options: {
+              unit: '%',
+            },
+          },
+          {
+            id: 'tile-espresso-machine',
+            type: 'toggle',
+            entityId: 'switch.espresso_machine',
+            label: 'Espresso',
+            icon: 'mdi:coffee-maker-outline',
+            col: 0,
+            row: 2,
+            colSpan: 1,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-solar-power',
+            type: 'sensor',
+            entityId: 'sensor.solar_power',
+            label: 'Solar',
+            icon: 'mdi:flash-outline',
+            col: 1,
+            row: 2,
+            colSpan: 1,
+            rowSpan: 1,
+            options: {
+              unit: 'W',
+            },
+          },
+          {
+            id: 'tile-movie-night',
+            type: 'action',
+            entityId: 'scene.movie_night',
+            label: 'Movie Night',
+            icon: 'mdi:television',
+            col: 2,
+            row: 2,
+            colSpan: 1,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-goodnight',
+            type: 'action',
+            entityId: 'script.goodnight_routine',
+            label: 'Goodnight',
+            icon: 'mdi:script-text-outline',
+            col: 3,
+            row: 2,
+            colSpan: 1,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-master-curtains',
+            type: 'cover',
+            entityId: 'cover.master_curtains',
+            label: 'Curtains',
+            icon: 'mdi:curtains',
+            col: 0,
+            row: 3,
+            colSpan: 2,
+            rowSpan: 1,
+            options: {
+              supportsPosition: true,
+            },
+          },
+          {
+            id: 'tile-patio-fan',
+            type: 'toggle',
+            entityId: 'switch.patio_fan',
+            label: 'Patio Fan',
+            icon: 'mdi:fan',
+            col: 2,
+            row: 3,
+            colSpan: 1,
+            rowSpan: 1,
+          },
+          {
+            id: 'tile-front-door',
+            type: 'sensor',
+            entityId: 'binary_sensor.front_door_contact',
+            label: 'Front Door',
+            icon: 'mdi:door-open',
+            col: 3,
+            row: 3,
+            colSpan: 1,
+            rowSpan: 1,
+            options: {
+              deviceClass: 'door',
             },
           },
         ],

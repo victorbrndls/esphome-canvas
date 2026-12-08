@@ -1,0 +1,70 @@
+# ESPHome Canvas UI & Copy Style Guide
+
+This guide defines the visual system, copywriting tone, and quality guardrails for **ESPHome Canvas**. All starter, onboarding, marketing/explainer, and light-shell modal changes must follow this specification.
+
+---
+
+## 1. Two-Environment Architecture
+
+ESPHome Canvas intentionally separates its **Starter / Onboarding Shell** from the **Canvas Studio Workspace**:
+
+| Surface | Palette & Role | Where Used |
+| --- | --- | --- |
+| **Product & Onboarding Shell (`.stitch-shell`)** | Light architectural stone-gray canvas (`#d9d9d9`), layered matte cards (`#e5e7ea`, `#f2f3f5`), obsidian ink (`#07060c`), crisp hairlines (`rgba(7, 6, 12, 0.14)`). | `StartScreen.tsx`, `NewProjectModal.tsx`, `InteractiveHeroPanel.tsx` outer chrome, `HaConnectionErrorCard.tsx` (`appearance="light"`). |
+| **Canvas Studio (`#0b0c0f`)** | Neutral dark hardware-bench studio so the simulated 480×480 display bezel stands out clearly in both Dark and Light LVGL modes. | `CanvasEditor.tsx`, `CatalogSidebar.tsx`, `RightSidebar.tsx`, `CanvasStage.tsx`. |
+| **1:1 LVGL Panel Tokens (`src/tokens/designTokens.ts`)** | Exact compile-time Dark (`#101216`) and Light (`#F3F4F6`) panel colors, `GEOMETRY_TOKENS`, `INTER_FONT_TOKENS`, and `MDI_FONT_TOKENS`. | `TileCard.tsx`, `DimmerModal.tsx`, `yamlGenerator.ts`. **Never modify hardware tokens for web decoration—they govern 1:1 firmware parity.** |
+
+---
+
+## 2. Visual Tokens (`.stitch-shell` in `src/index.css`)
+
+### Color & Surface Hierarchy
+- **Page Ground (`--stitch-bg`)**: `#d9d9d9` — calm, neutral stone-gray backdrop.
+- **Primary Container Cards (`--stitch-container`)**: `#e5e7ea` (`rounded-[24px]`). Use for top-level section cards, board registry panels, and simulator frames.
+- **Elevated Inner Surfaces (`--stitch-elevated`)**: `#f2f3f5` (`rounded-[16px]` to `rounded-[20px]`, or `rounded-full` for pills/inputs). Use for project cards, workflow timeline cards, form fields, and spec chips.
+- **Primary Ink (`--stitch-fg`)**: `#07060c`.
+- **Muted Copy (`--stitch-muted`)**: `rgba(7, 6, 12, 0.62)`.
+- **Eyebrows (`--stitch-eyebrow`)**: `rgba(7, 6, 12, 0.78)`.
+- **Hairline Borders (`--stitch-border`)**: `rgba(7, 6, 12, 0.14)` (`border-[#07060c]/12`–`/15`).
+- **Technical Accent (`--stitch-accent`)**: `#4f44e1` (focus rings, live simulator indicators, reset links—use sparingly).
+- **Code / YAML Frames**: `#0a0a0c` (`rounded-[16px]`, `border border-white/10`) with `#aef5ed` / `zinc-200` monospace text so YAML and CLI snippets stay high-contrast.
+
+### Signature Surfaces & Controls
+- **Floating Frosted Top Bar (`.stitch-glass-pill`)**: `rounded-full`, `rgba(247, 247, 250, 0.86)`, `1px solid rgba(255, 255, 255, 0.78)`, `backdrop-filter: blur(18px) saturate(1.3)`.
+- **Primary Action CTA (`.stitch-cta-glow`)**: Capsule (`9999px`) with soft pastel mint-cyan / lavender / warm-cream radial gradient and `#07060c` ink. Reserve `.stitch-cta-glow` strictly for the primary action in a view (`New panel project`, modal primary advance/create button)—never stack multiple glowing buttons side by side.
+- **Secondary & Tertiary Actions**:
+  - High-contrast solid pill: `bg-[#07060c] text-[#f2f3f5] rounded-full`
+  - Elevated pill: `bg-[#f2f3f5] border border-[#07060c]/15 text-[#07060c] rounded-full`
+  - Technical outline badge (`.stitch-outline-tag`): `1px solid #07060c`, uppercase monospace, `9999px` radius.
+- **Footer Wash (`.stitch-footer-aurora`)**: Subtle bottom pastel tint fading cleanly from `#d9d9d9`.
+
+---
+
+## 3. Typography Rules
+
+- **Sans / Display (`--font-stitch-sans`)**: `'Google Sans Flex', 'Inter', system-ui, sans-serif`
+  - **Headings (`h1`, `h2`, `h3`)**: Use **regular weight `400`** (`font-normal`) with tight negative letter-spacing (`tracking-[-0.02em]` to `tracking-[-0.025em]`) and tight line-height (`1.05`–`1.15`). Avoid heavy `font-bold` / `font-extrabold` SaaS shouting.
+  - **Card titles & interactive controls**: `font-medium` (`500`).
+- **Monospace / Technical Labels (`--font-stitch-mono`, `.stitch-mono`)**: `'Google Sans Code', ui-monospace, monospace`
+  - Use for uppercase eyebrows, step indices (`STEP 01 · ...`), pixel resolutions (`480×480`), `.local` hostnames, entity domain pills, and `READY` / `PLANNED` board tags.
+  - Standard eyebrow treatment: `text-[11px]` or `text-xs`, `uppercase`, `tracking-[0.12em]` to `tracking-[0.16em]`.
+
+---
+
+## 4. Product Framing & Copywriting (Tessera Principles)
+
+1. **Plain English over technical plumbing**: Lead with what the hardware does in a room (*"Turn an affordable ESP32 touch screen into a dedicated Home Assistant room panel"*), not internal rendering pipelines.
+2. **Explain interactions concretely**: Describe real gestures and physical behavior (*"Tap toggles, drag sliders, hold 400ms for dimmer modal"*).
+3. **Highlight the zero-daemon advantage clearly**: State plainly that the editor runs 100% in the browser, exports standalone `panel.yaml`, and requires no Home Assistant add-on, server, account, or subscription—and explain that `HA_URL` / `HA_TOKEN` stay strictly in dedicated `localStorage` keys.
+4. **Stay factual to the codebase**: Only list boards, tile types, and capabilities that actually exist in `src/data/boards.ts`, `src/utils/tileCatalog.ts`, and `src/utils/yamlGenerator.ts`. Clearly distinguish `READY` boards from `PLANNED` ones.
+
+---
+
+## 5. Anti-"AI Slop" Checklist (Never Do These)
+
+- **No dark-mode neon purple/blue glow blobs**, abstract particle networks, or floating 3D clay shapes.
+- **No hype icons or badges**: Never use sparkle icons (`✨`, `mdiCreation`), rocket emojis (`🚀`), or `"Introducing v2.0"` pills.
+- **No AI copy clichés**: Ban words like *"empower"*, *"seamless"*, *"unlock"*, *"revolutionize"*, *"next-gen"*, or *"at the speed of thought"*.
+- **No fake social proof or fabricated metrics**: Never invent user counts, testimonial quotes, or partner logo marquees.
+- **No generic placeholder mockups**: Show actual working components (`InteractiveHeroPanel` using `TileCard` + `usePanelSimulation`) and real ESPHome YAML excerpts.
+- **Keep `CanvasEditor` dark**: Do not force `.stitch-shell` light backgrounds onto `CanvasEditor.tsx` without an explicit architectural decision; the dark `#0b0c0f` bench keeps the simulated 480×480 hardware screen legible.
