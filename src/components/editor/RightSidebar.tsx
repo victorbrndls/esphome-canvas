@@ -4,6 +4,7 @@ import {
   mdiCodeTags,
   mdiCogOutline,
   mdiContentCopy,
+  mdiDownload,
   mdiTrashCanOutline,
   mdiTuneVariant,
   mdiWeatherNight,
@@ -24,6 +25,7 @@ import {
   getTileSizePreset,
   resolveResizePlacement,
 } from '../../utils/gridLayout';
+import { downloadPanelYaml } from '../../utils/firmwareExport';
 import { generatePanelYaml } from '../../utils/yamlGenerator';
 import { MdiIcon } from '../MdiIcon';
 
@@ -769,14 +771,25 @@ export function RightSidebar({
                   Read-only live preview · Compilable ESPHome + LVGL
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyYaml}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
-              >
-                <MdiIcon path={copiedYaml ? mdiCheck : mdiContentCopy} size={14} />
-                {copiedYaml ? 'Copied' : 'Copy'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => downloadPanelYaml(project)}
+                  title="Download standalone panel.yaml"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+                >
+                  <MdiIcon path={mdiDownload} size={14} />
+                  Download
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyYaml}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+                >
+                  <MdiIcon path={copiedYaml ? mdiCheck : mdiContentCopy} size={14} />
+                  {copiedYaml ? 'Copied' : 'Copy'}
+                </button>
+              </div>
             </div>
 
             <pre className="min-h-0 flex-1 overflow-auto rounded-xl border border-zinc-800 bg-[#090a0d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300 select-all">

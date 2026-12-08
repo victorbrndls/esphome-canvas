@@ -3,6 +3,7 @@ import {
   mdiAlertCircleOutline,
   mdiArrowLeft,
   mdiCheckCircleOutline,
+  mdiCodeTags,
   mdiDownload,
   mdiPackageVariantClosed,
 } from '@mdi/js';
@@ -12,6 +13,7 @@ import { downloadProjectAsJson } from '../../storage/projectStorage';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
 import { CanvasMode } from '../../hooks/usePanelSimulation';
 import { CanvasProject, TileInstance } from '../../types/project';
+import { downloadFirmwareZip, downloadPanelYaml } from '../../utils/firmwareExport';
 import { canPlaceTile } from '../../utils/gridLayout';
 import {
   materializeTileAtCell,
@@ -36,6 +38,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('edit');
   const [activeDrag, setActiveDrag] = useState<CanvasDragItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [isExportingZip, setIsExportingZip] = useState(false);
 
   const handleModeChange = (nextMode: CanvasMode) => {
     if (nextMode === 'simulate') {
@@ -175,6 +178,20 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     onProjectChange(updater(project));
   };
 
+  const handleExportZip = async () => {
+    if (isExportingZip) {
+      return;
+    }
+    setIsExportingZip(true);
+    try {
+      await downloadFirmwareZip(project);
+    } catch {
+      showTransientNotice('Could not generate firmware ZIP bundle.');
+    } finally {
+      setIsExportingZip(false);
+    }
+  };
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0b0c0f] text-zinc-100">
       {/* Top Editor Header */}
@@ -229,12 +246,23 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
 
           <button
             type="button"
-            disabled
-            title="Firmware ZIP + LVGL export coming in the next phase (TODO)"
-            className="hidden cursor-not-allowed items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/50 px-3 py-1.5 text-xs font-medium text-zinc-500 sm:inline-flex"
+            onClick={() => downloadPanelYaml(project)}
+            title="Download standalone panel.yaml"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+          >
+            <MdiIcon path={mdiCodeTags} size={15} />
+            Export YAML
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportZip}
+            disabled={isExportingZip}
+            title="Download panel.yaml and secrets.yaml.example as a ZIP bundle"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:cursor-wait disabled:opacity-70"
           >
             <MdiIcon path={mdiPackageVariantClosed} size={15} />
-            Export ZIP (TODO)
+            {isExportingZip ? 'Exporting...' : 'Export ZIP'}
           </button>
         </div>
       </header>
