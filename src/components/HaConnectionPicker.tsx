@@ -212,21 +212,22 @@ export function HaConnectionPicker({
               <div className="min-w-0 flex-1 space-y-2 text-xs">
                 <div>
                   <p className={`font-medium ${isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}`}>
-                    How direct browser connection works
+                    Allow this browser origin
                   </p>
                   <p
                     className={`mt-0.5 text-[11px] leading-relaxed ${
                       isLight ? 'text-[#07060c]/65' : 'text-[#f2f3f5]/68'
                     }`}
                   >
-                    Because the editor runs client-side in your browser, an{' '}
-                    <code className="stitch-mono">https://</code> page can only reach an{' '}
+                    Add this snippet to{' '}
+                    <code className="stitch-mono">configuration.yaml</code> and restart Home
+                    Assistant. If this editor is opened over{' '}
+                    <code className="stitch-mono">https://</code>, your Home Assistant URL
+                    must also use{' '}
                     <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>
                       https://
-                    </strong>{' '}
-                    Home Assistant URL (Cloudflare Tunnel, Nabu Casa, Tailscale HTTPS, or a
-                    reverse proxy) with this editor origin listed under{' '}
-                    <code className="stitch-mono">http.cors_allowed_origins</code>.
+                    </strong>
+                    .
                   </p>
                 </div>
 
@@ -254,10 +255,7 @@ export function HaConnectionPicker({
                     isLight ? 'text-[#07060c]/60' : 'text-[#f2f3f5]/58'
                   }`}
                 >
-                  Your <code className="stitch-mono">HA_URL</code> and{' '}
-                  <code className="stitch-mono">HA_TOKEN</code> stay in browser{' '}
-                  <code className="stitch-mono">localStorage</code> and are never written to
-                  exported JSON or <code className="stitch-mono">panel.yaml</code>.
+                  Credentials stay in this browser and are never included in exports.
                 </p>
               </div>
             </div>
@@ -278,9 +276,8 @@ export function HaConnectionPicker({
                   className={`mt-0.5 shrink-0 ${isLight ? 'text-amber-700' : 'text-amber-300'}`}
                 />
                 <span>
-                  Browsers block <code className="stitch-mono">http://</code> URLs from an{' '}
-                  <code className="stitch-mono">https://</code> page. Use an{' '}
-                  <code className="stitch-mono">https://</code> Home Assistant URL or switch to{' '}
+                  HTTPS pages cannot connect to <code className="stitch-mono">http://</code>{' '}
+                  URLs. Use an <code className="stitch-mono">https://</code> URL or{' '}
                   <strong>Entity Snapshot</strong>.
                 </span>
               </div>
@@ -301,7 +298,7 @@ export function HaConnectionPicker({
           <div className="space-y-3">
             <div>
               <label htmlFor={urlInputId} className={labelClass}>
-                Home Assistant URL (<code>HA_URL</code>)
+                Home Assistant URL
               </label>
               <input
                 id={urlInputId}
@@ -315,7 +312,7 @@ export function HaConnectionPicker({
 
             <div>
               <label htmlFor={tokenInputId} className={labelClass}>
-                Long-Lived Access Token (<code>HA_TOKEN</code>)
+                Long-lived access token
               </label>
               <div className="relative mt-1.5">
                 <input
@@ -323,7 +320,7 @@ export function HaConnectionPicker({
                   type={showToken ? 'text' : 'password'}
                   value={haToken}
                   onChange={(event) => onHaTokenChange(event.target.value)}
-                  placeholder="Paste your Home Assistant Bearer token..."
+                  placeholder="Paste access token"
                   className={`${inputClass.replace('mt-1.5 ', '')} ${isLight ? 'pr-10' : 'pr-9'}`}
                 />
                 <button
@@ -344,7 +341,7 @@ export function HaConnectionPicker({
                   isLight ? 'text-[#07060c]/60' : 'text-[#f2f3f5]/52'
                 }`}
               >
-                Create one in Home Assistant under Profile → Security → Long-lived access tokens.
+                Home Assistant → Profile → Security → Long-lived access tokens.
               </p>
             </div>
           </div>
@@ -393,9 +390,7 @@ export function HaConnectionPicker({
                     isLight ? 'text-[#07060c]/65' : 'text-[#f2f3f5]/68'
                   }`}
                 >
-                  Works with <code className="stitch-mono">http://homeassistant.local:8123</code>{' '}
-                  even when this editor runs over HTTPS. Your exported firmware still talks
-                  directly to Home Assistant over your LAN.
+                  Load entities without changing CORS or HTTPS settings.
                 </p>
               </div>
             </div>
@@ -415,7 +410,7 @@ export function HaConnectionPicker({
                 className={`shrink-0 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}
               />
               <span>
-                Entity snapshot active ({activeEntityCount} entities saved in browser storage).
+                {activeEntityCount} entities loaded from snapshot.
               </span>
             </div>
           )}
@@ -466,11 +461,11 @@ export function HaConnectionPicker({
               }`}
             >
               <li>
-                1. Open Home Assistant → <strong>Developer Tools → Template</strong> and paste the
-                copied template on the left.
+                1. Copy the template, open Home Assistant →{' '}
+                <strong>Developer Tools → Template</strong>, and paste it on the left.
               </li>
               <li>
-                2. Copy the rendered JSON array from the right pane and paste it in Step 02 below.
+                2. Copy the JSON output from the right pane and paste it below.
               </li>
             </ol>
 
@@ -621,10 +616,8 @@ export function HaConnectionPicker({
                     isLight ? 'text-[#07060c]/65' : 'text-[#f2f3f5]/68'
                   }`}
                 >
-                  A future HACS installation will serve this editor from your own Home Assistant
-                  instance on the same origin and protocol—loading your entities automatically with
-                  no <code className="stitch-mono">cors_allowed_origins</code> config, HTTPS
-                  tunnel, or manual snapshot.
+                  A future HACS integration will open the editor inside Home Assistant and load
+                  entities automatically, without CORS or HTTPS setup.
                 </p>
               </div>
             </div>

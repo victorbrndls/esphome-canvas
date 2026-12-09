@@ -170,7 +170,7 @@ export function NewProjectModal({
   const handleAdvanceFromStep1 = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) {
-      setNameError('Please enter a project name.');
+      setNameError('Enter a project name.');
       nameInputRef.current?.focus();
       return;
     }
@@ -194,7 +194,7 @@ export function NewProjectModal({
     event.preventDefault();
     if (!name.trim()) {
       setStep(1);
-      setNameError('Please enter a project name.');
+      setNameError('Enter a project name.');
       return;
     }
 
@@ -243,7 +243,7 @@ export function NewProjectModal({
     }
     if (targetStep > 1 && !name.trim()) {
       setStep(1);
-      setNameError('Please enter a project name.');
+      setNameError('Enter a project name.');
       return;
     }
     setNameError(null);
@@ -274,7 +274,7 @@ export function NewProjectModal({
               New Project
             </h2>
             <p className="mt-0.5 text-xs text-[#07060c]/62">
-              Saved locally in browser storage. No backend required.
+              Saved in this browser.
             </p>
           </div>
           <button
@@ -574,7 +574,7 @@ export function NewProjectModal({
                     Top Header Bar
                   </span>
                   <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-2xl border border-[#07060c]/14 bg-[#f2f3f5] px-3.5 py-2.5 text-xs font-medium text-[#07060c]">
-                    <span>Show slim top header bar</span>
+                    <span>Show room name and clock</span>
                     <input
                       type="checkbox"
                       checked={showHeader}
@@ -693,9 +693,6 @@ export function NewProjectModal({
               <p className="text-xs font-medium text-[#07060c]">
                 Connect Home Assistant (Optional)
               </p>
-              <span className="stitch-mono text-[10px] uppercase tracking-[0.12em] text-[#07060c]/55">
-                Pick connection method
-              </span>
             </div>
 
             {haMethod === 'live' && isAlreadyConnectedWithSameCredentials && (

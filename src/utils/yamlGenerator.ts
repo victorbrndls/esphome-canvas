@@ -620,7 +620,7 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): s
     '                      align: TOP_LEFT',
     '                      x: 42',
     '                      y: 18',
-    '                      text: "Hold dimmer modal"',
+    '                      text: "Brightness"',
     `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
     `                      styles: ${STYLE_IDS.textMuted}`,
     '                  - button:',
@@ -754,7 +754,7 @@ function buildTileWidgetLines(
   theme: ThemeMode,
   entitySub?: EntitySubscription
 ): string[] {
-  const { tile, isCompact, isLarge, normalGlyph, iconFontId, labelFontId, padAll, iconBoxSize } =
+  const { tile, isCompact, normalGlyph, iconFontId, labelFontId, padAll, iconBoxSize } =
     tw;
   const rect = computeTileRect(geometry, tile);
   const p = THEME_PALETTES[theme];
@@ -996,7 +996,7 @@ function buildTileWidgetLines(
     if (tw.subLblId) {
       const initialSub =
         tw.subtitleContent === 'default'
-          ? 'Tap · Hold dimmer'
+          ? 'Hold to dim'
           : tw.subtitleContent === 'state'
             ? 'Off'
             : '—';
@@ -1014,9 +1014,7 @@ function buildTileWidgetLines(
   } else if (tile.type === 'dimmer') {
     const subText =
       tw.subtitleContent === 'default'
-        ? isLarge
-          ? 'Large Dimmer'
-          : 'Inline Brightness'
+        ? 'Brightness'
         : tw.subtitleContent === 'state'
           ? 'Off'
           : '—';
@@ -1771,11 +1769,7 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
         }
         if (tw.subLblId) {
           if (tw.subtitleContent === 'default') {
-            const defaultSubText = tw.isCompact
-              ? 'Tap · Hold dimmer'
-              : tw.isLarge
-                ? 'Large Dimmer'
-                : 'Inline Brightness';
+            const defaultSubText = tw.isCompact ? 'Hold to dim' : 'Brightness';
             lines.push(
               '      - lvgl.label.update:',
               `          id: ${tw.subLblId}`,

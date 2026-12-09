@@ -92,13 +92,13 @@ export function HaConnectionErrorCard({
                   : 'border-rose-400/20 bg-[#0b0c10]/80 text-[#f2f3f5]/80'
               }`}
             >
-              In Home Assistant, open your user{' '}
+              Create a token in Home Assistant under{' '}
               <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>Profile</strong> →{' '}
               <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>Security</strong> →{' '}
               <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>
                 Long-lived access tokens
               </strong>
-              , create a new token, and paste it above.
+              .
             </div>
           )}
 

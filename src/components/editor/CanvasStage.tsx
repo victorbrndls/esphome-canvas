@@ -448,7 +448,7 @@ export function CanvasStage({
           <div className="flex items-center gap-2">
             <MdiIcon path={mdiAlertCircleOutline} size={14} className="text-[#7c74ff]" />
             <label htmlFor="sim-unavailable-select" className="text-[11px] font-medium text-[#f2f3f5]/80">
-              Unavailable Fault:
+              Simulate offline:
             </label>
             <select
               id="sim-unavailable-select"
@@ -457,9 +457,9 @@ export function CanvasStage({
               onChange={(event) => simulation.setUnavailableFault(event.target.value)}
               className="rounded-full border border-white/[0.12] bg-[#0b0c10] px-3 py-1 text-[11px] text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
             >
-              <option value="none">None (All online)</option>
+              <option value="none">None</option>
               {faultTargetOptions.length > 0 && (
-                <option value="all">All entity tiles</option>
+                <option value="all">All tiles</option>
               )}
               {faultTargetOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -656,7 +656,7 @@ export function CanvasStage({
                   }}
                 >
                   <p style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}>
-                    Drag Home Assistant entities here
+                    Drag entities here
                   </p>
                   <p
                     className="mt-1"
@@ -665,7 +665,7 @@ export function CanvasStage({
                       color: palette.textMuted,
                     }}
                   >
-                    Tiles snap to the {project.grid.cols}×{project.grid.rows} grid automatically.
+                    Or click + in the sidebar to place on the {project.grid.cols}×{project.grid.rows} grid.
                   </p>
                 </div>
               </div>
@@ -693,8 +693,8 @@ export function CanvasStage({
 
       <p className="stitch-mono mt-3.5 text-center text-[11px] text-[#f2f3f5]/48">
         {isSimulate
-          ? 'Simulate mode: Tap to toggle · Hold 1×1 dimmers (400ms) for modal · Drag inline sliders'
-          : 'Click empty space to edit Project Settings · Drag tiles to reposition · Resize in Inspector'}
+          ? 'Tap to toggle · Hold 1×1 dimmers for brightness · Drag sliders'
+          : 'Drag tiles to move · Click empty space for project settings'}
       </p>
     </main>
   );

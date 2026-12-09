@@ -82,7 +82,7 @@ export function DimmerModal({
                   color: palette.textMuted,
                 }}
               >
-                Hold dimmer modal
+                Brightness
               </div>
             </div>
           </div>

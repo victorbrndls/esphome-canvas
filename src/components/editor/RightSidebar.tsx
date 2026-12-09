@@ -65,7 +65,7 @@ interface RightSidebarProps {
 }
 
 const SLEEP_TIMEOUT_PRESETS = [
-  { label: 'Off (Never sleep)', value: 0 },
+  { label: 'Never', value: 0 },
   { label: '30 seconds', value: 30 },
   { label: '1 minute', value: 60 },
   { label: '2 minutes', value: 120 },
@@ -381,7 +381,7 @@ export function RightSidebar({
                   disabled={isDisabled}
                   title={
                     isDisabled
-                      ? 'Not enough free grid cells without overlapping another tile'
+                      ? 'Not enough free space'
                       : `Resize to ${option.label}`
                   }
                   onClick={() => {
@@ -415,8 +415,8 @@ export function RightSidebar({
           {tile.type === 'dimmer' && (
             <p className="mt-2 text-[11px] leading-relaxed text-[#f2f3f5]/58">
               {currentPreset === '1x1'
-                ? '1×1 dimmers tap to toggle and long-press for the dimmer modal.'
-                : '2×1 / 2×2 dimmers automatically show an inline brightness slider.'}
+                ? 'Tap to toggle, hold for brightness.'
+                : 'Includes an inline brightness slider.'}
             </p>
           )}
         </div>
@@ -434,7 +434,7 @@ export function RightSidebar({
               <span className="block text-[11px] text-[#f2f3f5]/60">Light Control Mode</span>
               <div
               role="group"
-              aria-label="IP Assignment"
+              aria-label="Light control mode"
               className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
             >
                 <button
@@ -468,7 +468,7 @@ export function RightSidebar({
               <span className="block text-[11px] text-[#f2f3f5]/60">Automation Mode</span>
               <div
               role="group"
-              aria-label="IP Assignment"
+              aria-label="Automation mode"
               className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
             >
                 <button
@@ -732,8 +732,7 @@ export function RightSidebar({
                   </button>
                 </div>
                 <p className="text-[11px] leading-relaxed text-[#f2f3f5]/48">
-                  Preview uses live Home Assistant timestamps; panel firmware tracks state updates
-                  via ha_time.
+                  Firmware tracks updates after boot using Home Assistant time.
                 </p>
               </div>
             )}
@@ -795,13 +794,13 @@ export function RightSidebar({
 
     const invalidNetworkField =
       staticIpDraft !== null && staticIpDraft.trim() !== '' && !isValidIpv4(staticIpDraft)
-        ? 'Static IP must be a valid IPv4 address (e.g. 192.168.1.50).'
+        ? 'Invalid Static IP (e.g. 192.168.1.50).'
         : gatewayDraft !== null && gatewayDraft.trim() !== '' && !isValidIpv4(gatewayDraft)
-          ? 'Gateway must be a valid IPv4 address (e.g. 192.168.1.1).'
+          ? 'Invalid Gateway (e.g. 192.168.1.1).'
           : subnetDraft !== null && subnetDraft.trim() !== '' && !isValidIpv4(subnetDraft)
-            ? 'Subnet mask must be a valid IPv4 address (e.g. 255.255.255.0).'
+            ? 'Invalid Subnet Mask (e.g. 255.255.255.0).'
             : dns1Draft !== null && dns1Draft.trim() !== '' && !isValidIpv4(dns1Draft)
-              ? 'Primary DNS must be a valid IPv4 address (e.g. 192.168.1.1).'
+              ? 'Invalid Primary DNS (e.g. 192.168.1.1).'
               : null;
 
     return (
@@ -1116,13 +1115,11 @@ export function RightSidebar({
                   <p className="text-[11px] text-rose-300">{invalidNetworkField}</p>
                 ) : hasCompleteManualIp(project.wifiManualIp) ? (
                   <p className="text-[10px] leading-relaxed text-[#f2f3f5]/48">
-                    Writes <code className="stitch-mono">manual_ip</code> to panel.yaml to skip DHCP
-                    on connect and target this IP directly for OTA updates.
+                    Skips DHCP and uses this IP for OTA updates.
                   </p>
                 ) : (
                   <p className="text-[10px] leading-relaxed text-[#f2f3f5]/48">
-                    Enter a valid Static IP, Gateway, and Subnet Mask to emit{' '}
-                    <code className="stitch-mono">manual_ip</code> in panel.yaml.
+                    Enter Static IP, Gateway, and Subnet Mask to enable static IP.
                   </p>
                 )}
               </div>
@@ -1136,9 +1133,8 @@ export function RightSidebar({
             <span>
               <span className="block font-medium text-[#f2f3f5]">Fast Wi-Fi connect</span>
               <span className="mt-0.5 block text-[10px] leading-relaxed text-[#f2f3f5]/52">
-                Adds <code className="stitch-mono">fast_connect: true</code> to skip full channel
-                scans on boot or reconnect. Best for single-router networks; leave off on multi-AP
-                mesh Wi-Fi.
+                Skips full channel scans on boot. Best for single-router Wi-Fi; leave off on mesh
+                networks.
               </span>
             </span>
             <input
@@ -1193,8 +1189,8 @@ export function RightSidebar({
             </div>
             <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
               {wifiPowerSaveMode === 'none'
-                ? 'Keeps Wi-Fi awake while the screen backlight is off so Home Assistant updates and tap-to-wake stay instant.'
-                : 'Allows ESP32 Wi-Fi modem sleep between beacons. Can add wake-up delay or API timeouts on mains-powered panels.'}
+                ? 'Keeps Wi-Fi awake while the screen sleeps for instant updates.'
+                : 'Sleeps Wi-Fi between beacons. Can delay updates on wired panels.'}
             </p>
           </div>
         </div>
@@ -1302,7 +1298,7 @@ export function RightSidebar({
                   } else {
                     setEncryptionKeyDraft(rawVal);
                     setEncryptionKeyError(
-                      'Enter a valid 32-byte Base64 key (44 characters ending in =).'
+                      'Must be a 32-byte Base64 key (44 characters ending in =).'
                     );
                   }
                 }}
@@ -1328,8 +1324,8 @@ export function RightSidebar({
                 <p className="mt-1.5 text-[11px] text-rose-300">{encryptionKeyError}</p>
               ) : (
                 <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
-                  Secures Home Assistant Native API and Wi-Fi OTA updates with one key. Paste your
-                  existing key if this panel is already paired.
+                  Encrypts Home Assistant API and OTA updates. Paste your existing key if already
+                  paired.
                 </p>
               )}
             </div>
@@ -1365,19 +1361,18 @@ export function RightSidebar({
                 className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
               />
               <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
-                References{' '}
+                Uses{' '}
                 <code className="stitch-mono text-[#f2f3f5]/72">
                   !secret {project.apiEncryptionSecretName}
                 </code>{' '}
-                in panel.yaml and writes a generated key to secrets.yaml.example in the ZIP export.
+                in panel.yaml and writes the key to secrets.yaml.example.
               </p>
             </div>
           )}
 
           {project.apiEncryptionMode === 'none' && (
             <p className="mt-2 text-[10px] leading-relaxed text-[#f2f3f5]/48">
-              Leaves Native API and OTA unencrypted. Home Assistant will ask to confirm unencrypted
-              connections if this panel previously used a key.
+              Leaves API and OTA unencrypted.
             </p>
           )}
 
@@ -1388,12 +1383,11 @@ export function RightSidebar({
             >
               <span>
                 <span className="block font-medium text-[#f2f3f5]">
-                  Allow one-time plaintext OTA migration
+                  One-time plaintext OTA upgrade
                 </span>
                 <span className="mt-0.5 block text-[10px] leading-relaxed text-[#f2f3f5]/52">
-                  Adds <code className="stitch-mono">allow_plaintext_upload: true</code> so an
-                  unencrypted panel can receive its first encrypted OTA update over Wi-Fi. Turn off
-                  after flashing.
+                  Lets an unencrypted panel accept its first encrypted Wi-Fi update. Turn off after
+                  flashing.
                 </span>
               </span>
               <input
@@ -1463,7 +1457,7 @@ export function RightSidebar({
           </div>
           {(minCols > 1 || minRows > 1) && (
             <p className="mt-1.5 text-[10px] text-[#f2f3f5]/48">
-              Minimum size is locked to {minCols}×{minRows} so placed tiles stay inside the grid.
+              Minimum {minCols}×{minRows} to fit placed tiles.
             </p>
           )}
         </div>
@@ -1472,7 +1466,7 @@ export function RightSidebar({
         <div>
           <span className="block text-xs font-medium text-[#f2f3f5]/82">Top Header</span>
           <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.1] bg-[#181b22] px-3 py-2.5 text-xs text-[#f2f3f5]">
-            <span>Show slim top header bar</span>
+            <span>Show room name and clock</span>
             <input
               type="checkbox"
               checked={project.showHeader}
@@ -1512,13 +1506,13 @@ export function RightSidebar({
           </div>
         </div>
 
-        {/* Idle Auto-Dim / Sleep Timeout */}
+        {/* Screen Sleep Timeout */}
         <div>
           <label
             htmlFor="settings-sleep-preset"
             className="block text-xs font-medium text-[#f2f3f5]/82"
           >
-            Idle Auto-Dim / Sleep Timeout
+            Screen Sleep Timeout
           </label>
           <select
             id="settings-sleep-preset"
@@ -1612,7 +1606,7 @@ export function RightSidebar({
               <div>
                 <h3 className="stitch-mono text-xs font-medium text-[#f2f3f5]">panel.yaml</h3>
                 <p className="text-[11px] text-[#f2f3f5]/55">
-                  Read-only live preview · Compilable ESPHome + LVGL
+                  Read-only ESPHome preview
                 </p>
               </div>
               <div className="flex items-center gap-1.5">

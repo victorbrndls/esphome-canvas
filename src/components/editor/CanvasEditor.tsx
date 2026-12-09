@@ -107,7 +107,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     const blueprint = resolveEntityTileBlueprint(entity);
     const created = materializeTileAutoSlot(blueprint, tiles, project.grid);
     if (!created) {
-      showTransientNotice('No free grid cells available. Delete a tile or expand the grid.');
+      showTransientNotice('No space left on the grid. Remove a tile or add rows/columns.');
       return;
     }
     updatePageTiles((prev) => [...prev, created]);
@@ -133,7 +133,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
 
     const created = materializeTileAtCell(blueprint, cell, tiles, project.grid);
     if (!created) {
-      showTransientNotice('Cannot place tile there — cell is occupied or out of bounds.');
+      showTransientNotice('Tile does not fit in that spot.');
       return;
     }
 
@@ -155,7 +155,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     };
 
     if (!canPlaceTile(tiles, candidate, project.grid, tileId)) {
-      showTransientNotice('Cannot move tile there — overlaps another tile or exceeds grid.');
+      showTransientNotice('Tile overlaps another tile or exceeds the grid.');
       return;
     }
 
@@ -186,7 +186,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     try {
       await downloadFirmwareZip(project);
     } catch {
-      showTransientNotice('Could not generate firmware ZIP bundle.');
+      showTransientNotice('Could not create firmware ZIP.');
     } finally {
       setIsExportingZip(false);
     }

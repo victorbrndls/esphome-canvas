@@ -162,14 +162,14 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
       return {
         ok: false,
         error:
-          'It looks like you pasted the Jinja2 template itself. Paste it into Home Assistant → Developer Tools → Template first, then copy the rendered JSON array on the right.',
+          'That is the template, not its output. Paste it into Home Assistant → Developer Tools → Template first, then copy the JSON result.',
       };
     }
 
     return {
       ok: false,
       error:
-        'Invalid JSON. Copy the full JSON array (starting with [ and ending with ]) from Home Assistant.',
+        'Invalid JSON. Paste the full array starting with [ and ending with ].',
     };
   }
 
@@ -185,7 +185,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'Expected a JSON array of Home Assistant entity states (from Developer Tools → Template or /api/states).',
+        'Expected a JSON array of entity states from Developer Tools → Template or /api/states.',
     };
   }
 
@@ -194,7 +194,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'Expected a JSON array of Home Assistant entity states (from Developer Tools → Template or /api/states).',
+        'Expected a JSON array of entity states from Developer Tools → Template or /api/states.',
     };
   }
 
@@ -202,7 +202,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'No supported entities found in this JSON snapshot. Supported domains: light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.',
+        'No supported entities found. Supported domains: light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, script.',
     };
   }
 
@@ -584,7 +584,7 @@ export async function fetchHaStates(
         kind: 'missing_token',
         title: 'Access token required',
         detail:
-          'Enter a Home Assistant Long-Lived Access Token from Profile → Security → Long-lived access tokens.',
+          'Paste a token from Profile → Security → Long-lived access tokens.',
       },
     };
   }
@@ -635,7 +635,7 @@ export async function fetchHaStates(
           statusCode: response.status,
           title: `Authentication failed (HTTP ${response.status})`,
           detail:
-            'Home Assistant rejected the Bearer token. Create or copy a valid Long-Lived Access Token from your Home Assistant Profile → Security → Long-lived access tokens.',
+            'Home Assistant rejected this token. Check that it was not revoked, or create a new one.',
         },
       };
     }
@@ -647,7 +647,7 @@ export async function fetchHaStates(
           kind: 'http_error',
           statusCode: response.status,
           title: `Home Assistant returned HTTP ${response.status}`,
-          detail: `GET /api/states responded with status ${response.status}${response.statusText ? ` (${response.statusText})` : ''}. Verify that your URL points to the Home Assistant web interface.`,
+          detail: `Check that the URL points to Home Assistant (HTTP ${response.status}).`,
         },
       };
     }
@@ -662,7 +662,7 @@ export async function fetchHaStates(
           kind: 'invalid_payload',
           title: 'Unexpected response from Home Assistant',
           detail:
-            'The server did not return valid JSON from /api/states. Make sure the URL points directly to Home Assistant rather than an HTML login proxy.',
+            'Received a non-JSON response. Check that the URL points directly to Home Assistant, not a login proxy.',
         },
       };
     }
@@ -673,8 +673,8 @@ export async function fetchHaStates(
         ok: false,
         error: {
           kind: 'invalid_payload',
-          title: 'Unexpected /api/states format',
-          detail: 'Expected a JSON array of Home Assistant state objects from /api/states.',
+          title: 'Unexpected response format',
+          detail: 'Home Assistant did not return an entity list.',
         },
       };
     }
@@ -693,7 +693,7 @@ export async function fetchHaStates(
           kind: 'timeout',
           title: 'Connection timed out',
           detail:
-            'Home Assistant did not respond in time. Confirm the instance is online and reachable from this browser.',
+            'Home Assistant did not respond. Check that it is online and reachable.',
         },
       };
     }
@@ -704,7 +704,7 @@ export async function fetchHaStates(
         error: {
           kind: 'timeout',
           title: 'Connection cancelled',
-          detail: 'The request to Home Assistant was cancelled before completing.',
+          detail: 'Request cancelled.',
         },
       };
     }
@@ -717,9 +717,9 @@ export async function fetchHaStates(
         ok: false,
         error: {
           kind: 'mixed_content',
-          title: 'Blocked by HTTPS mixed-content policy',
+          title: 'Blocked by HTTPS security',
           detail:
-            'This editor is running over HTTPS, so browsers block requests to an http:// Home Assistant URL. Use an https:// Home Assistant URL (such as Nabu Casa or a reverse proxy) or open the editor over HTTP, and allow this origin under http.cors_allowed_origins.',
+            'HTTPS pages cannot connect to an http:// URL. Use an https:// Home Assistant URL, open the editor over HTTP, or use Entity Snapshot.',
           corsOriginSnippet: corsSnippet,
         },
       };
@@ -729,9 +729,9 @@ export async function fetchHaStates(
       ok: false,
       error: {
         kind: 'cors_or_network',
-        title: 'Could not reach Home Assistant (CORS or network error)',
+        title: 'Could not reach Home Assistant',
         detail:
-          'The browser could not complete GET /api/states. Confirm Home Assistant is reachable and add this editor origin to http.cors_allowed_origins in Home Assistant configuration.yaml, then restart Home Assistant.',
+          'Check that Home Assistant is online, add this origin to configuration.yaml, and restart.',
         corsOriginSnippet: corsSnippet,
       },
     };

@@ -164,7 +164,7 @@ export function HaConnectionModal({
                 isLight ? 'text-[#07060c]/62' : 'text-[#f2f3f5]/60'
               }`}
             >
-              Choose how to load your real Home Assistant entities into the editor.
+              Load entities from your Home Assistant instance.
             </p>
           </div>
 

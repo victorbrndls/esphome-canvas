@@ -70,10 +70,11 @@ The editor workspace uses a floating dark bento layout framed in `10px` (`gap-2.
 
 ## 4. Product Framing & Copywriting (Tessera Principles)
 
-1. **Plain English over technical plumbing**: Lead with what the hardware does in a room (*"Turn an affordable ESP32 touch screen into a dedicated Home Assistant room panel"*), not internal rendering pipelines.
-2. **Explain interactions concretely**: Describe real gestures and physical behavior (*"Tap toggles, drag sliders, hold 400ms for dimmer modal"*).
-3. **Highlight the zero-daemon advantage clearly**: State plainly that the editor runs 100% in the browser, exports standalone `panel.yaml`, and requires no Home Assistant add-on, server, account, or subscription—and explain that `HA_URL` / `HA_TOKEN` stay strictly in dedicated `localStorage` keys.
-4. **Stay factual to the codebase**: Only list boards, tile types, and capabilities that actually exist in `src/data/boards.ts`, `src/utils/tileCatalog.ts`, and `src/utils/yamlGenerator.ts`. Clearly distinguish `READY` boards from `PLANNED` ones.
+1. **Plain English over technical plumbing**: Lead with what the hardware does in a room (*"Turn an ESP32 touch screen into a dedicated Home Assistant wall panel"*), not internal rendering pipelines.
+2. **Explain interactions concretely**: Describe real gestures and physical behavior (*"1×1 tiles toggle on tap and open brightness presets on hold. Wider tiles add an inline slider."*).
+3. **Say each fact once per view**: Explain local storage, zero-backend execution, and excluded credentials where they belong once—do not repeat the same pitch across every eyebrow, empty state, code caption, and modal header.
+4. **One job per UI element**: Keep button labels to 1–3 words (Verb + Noun), empty states to 1 short sentence plus 1 action, and helper text to 1 concise sentence without repeating raw YAML keys unless the user needs them.
+5. **Stay factual to the codebase**: Only list boards, tile types, and capabilities that actually exist in `src/data/boards.ts`, `src/utils/tileCatalog.ts`, and `src/utils/yamlGenerator.ts`. Clearly distinguish `READY` boards from `PLANNED` ones.
 
 ---
 
@@ -82,6 +83,9 @@ The editor workspace uses a floating dark bento layout framed in `10px` (`gap-2.
 - **No dark-mode neon purple/blue glow blobs**, abstract particle networks, or floating 3D clay shapes.
 - **No hype icons or badges**: Never use sparkle icons (`✨`, `mdiCreation`), rocket emojis (`🚀`), or `"Introducing v2.0"` pills.
 - **No AI copy clichés**: Ban words like *"empower"*, *"seamless"*, *"unlock"*, *"revolutionize"*, *"next-gen"*, or *"at the speed of thought"*.
+- **No em-dash clause stuffing or slogan triads**: Split long sentences or cut trailing qualifiers instead of gluing clauses with `—`. Avoid three-fragment slogans (*"Your home. Your browser. All local."*).
+- **No spec, YAML, or HTTP plumbing in labels/errors**: Write user-facing labels (*"Brightness"*, *"Simulate offline"*, *"Paste access token"*), not implementation terms (*"Hold dimmer modal"*, *"Unavailable Fault"*, *"Bearer token"*, *"emit manual_ip"*).
+- **No filler adverbs or courtesies**: Cut *"Please"*, *"It looks like"*, *"cleanly"*, *"completely"*, *"automatically"*, and *"strictly"* from UI copy.
 - **No fake social proof or fabricated metrics**: Never invent user counts, testimonial quotes, or partner logo marquees.
 - **No generic placeholder mockups**: Show actual working components (`InteractiveHeroPanel` using `TileCard` + `usePanelSimulation`) and real ESPHome YAML excerpts.
 - **Keep `CanvasEditor` dark**: Do not force `.stitch-shell` light backgrounds onto `CanvasEditor.tsx` without an explicit architectural decision; the dark `#0b0c0f` bench keeps the simulated 480×480 hardware screen legible.

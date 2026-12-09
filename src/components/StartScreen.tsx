@@ -49,21 +49,21 @@ const WORKFLOW_STEPS = [
     code: 'STEP 01 · PICK YOUR BOARD & GRID',
     title: 'Choose your display and room layout',
     detail:
-      'Pick a target screen preset, adjust the grid columns and rows, toggle the slim room header bar, and select a Dark or Light compile-time LVGL theme.',
+      'Choose a screen preset, set your grid size, and pick a Dark or Light panel theme.',
     active: true,
   },
   {
     code: 'STEP 02 · ARRANGE HOME ASSISTANT TILES',
     title: 'Drag real entities onto the canvas',
     detail:
-      'Connect your Home Assistant URL and long-lived access token directly from your browser—or design offline with the built-in mock catalog and manual entity IDs.',
+      'Load entities from Home Assistant, or design offline with sample entities.',
     active: false,
   },
   {
     code: 'STEP 03 · EXPORT YAML & FLASH',
     title: 'Download panel.yaml and run ESPHome',
     detail:
-      'Export a standalone configuration with bundled Inter and MDI fonts. Flash once over USB with ESPHome, then send layout updates over Wi-Fi OTA.',
+      'Download panel.yaml or a ZIP bundle. Flash once over USB, then update over Wi-Fi.',
     active: false,
   },
 ] as const;
@@ -74,42 +74,42 @@ const TILE_CAPABILITIES = [
     title: 'Lights & switches',
     domains: 'light · switch · input_boolean',
     detail:
-      'Single-tap toggle with clear active and inactive surfaces, instant press feedback, and two-way state sync from Home Assistant.',
+      'Tap to switch on or off. Stays in sync with Home Assistant.',
   },
   {
     eyebrow: 'DIMMER · TAP OR 400MS HOLD',
     title: 'Dimmable lights',
     domains: 'light (brightness)',
     detail:
-      'Compact 1×1 tiles toggle on tap and open a dimmer modal with 25/50/75/100% presets on hold; 2×1 and 2×2 tiles add an inline slider.',
+      '1×1 tiles toggle on tap and open brightness presets on hold. Wider tiles add an inline slider.',
   },
   {
     eyebrow: 'COVER · 2×1 / 2×2',
     title: 'Blinds & curtains',
     domains: 'cover',
     detail:
-      'Dedicated Open, Stop, and Close touch targets paired with a live 0–100% position slider whenever the entity supports positioning.',
+      'Open, Stop, and Close buttons, plus a 0–100% slider when the cover reports position.',
   },
   {
     eyebrow: 'SENSOR · 1×1 / 2×1',
     title: 'Readings & contacts',
     domains: 'sensor · binary_sensor',
     detail:
-      'High-contrast values and units sized for across-the-room legibility, with a dashed unavailable treatment if an entity drops offline.',
+      'Large values readable across the room, with a clear offline state when an entity disconnects.',
   },
   {
     eyebrow: 'ACTION · 1×1 / 2×1',
     title: 'Scenes & scripts',
     domains: 'scene · script · button · automation',
     detail:
-      'Momentary trigger tiles with timed confirmation feedback that fire scene.turn_on, script.turn_on, or button.press cleanly.',
+      'One-tap triggers for scenes, scripts, and buttons with brief on-screen confirmation.',
   },
   {
     eyebrow: 'SHARED TOKENS · 1:1 PARITY',
     title: 'Built for the real panel',
     domains: 'Inter + Material Design Icons',
     detail:
-      'Exact integer pixel tracks, typography sizes, and idle backlight sleep with tap-to-wake—matched between preview and LVGL export.',
+      'Pixel-exact grid tracks, bundled fonts, and idle screen sleep with tap-to-wake.',
   },
 ] as const;
 
@@ -279,21 +279,21 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
   const handleDelete = (project: CanvasProject) => {
     deleteProject(project.id);
     refreshProjects();
-    setFeedback({
-      tone: 'info',
-      title: `Deleted "${project.name}"`,
-      detail: 'Removed from browser storage.',
-    });
-  };
+      setFeedback({
+        tone: 'info',
+        title: `Deleted "${project.name}"`,
+        detail: 'Removed from this browser.',
+      });
+    };
 
-  const handleExport = (project: CanvasProject) => {
-    downloadProjectAsJson(project);
-    setFeedback({
-      tone: 'success',
-      title: `Exported "${project.name}"`,
-      detail: 'Downloaded project JSON (without any Home Assistant credentials).',
-    });
-  };
+    const handleExport = (project: CanvasProject) => {
+      downloadProjectAsJson(project);
+      setFeedback({
+        tone: 'success',
+        title: `Exported "${project.name}"`,
+        detail: 'Home Assistant credentials are excluded.',
+      });
+    };
 
   const handleImportClick = () => {
     fileInputRef.current?.click();
@@ -324,7 +324,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
       setFeedback({
         tone: 'error',
         title: `Could not read "${file.name}"`,
-        detail: 'The selected file could not be read as text.',
+        detail: 'Choose a valid .json project file.',
       });
     }
   };
@@ -464,10 +464,9 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
             </h1>
 
             <p className="max-w-xl text-base leading-[1.5] text-[#07060c]/65 sm:text-[17.5px]">
-              Turn an affordable ESP32 touch screen into a dedicated Home Assistant room
-              panel. Arrange your lights, dimmers, blinds, sensors, and scenes on a
-              pixel-exact grid, then export standalone ESPHome YAML—with no manager server
-              or add-on in between.
+              Turn an ESP32 touch screen into a dedicated Home Assistant wall panel. Arrange
+              lights, blinds, sensors, and scenes on a pixel-exact grid and export
+              ready-to-flash ESPHome YAML.
             </p>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -499,7 +498,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
             </div>
 
             <p className="stitch-mono text-[11px] uppercase tracking-[0.12em] text-[#07060c]/55">
-              100% CLIENT-SIDE · 1:1 LVGL PIXEL PARITY · FREE &amp; LOCAL
+              RUNS IN BROWSER · 1:1 LVGL PREVIEW
             </p>
           </div>
 
@@ -518,9 +517,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
                   <MdiIcon path={mdiFolderOpenOutline} size={17} />
                 </div>
                 <p className="text-xs leading-relaxed text-[#07060c]/72 sm:text-sm">
-                  No panels saved in this browser yet. Projects autosave locally in browser
-                  storage and export cleanly as portable <code className="stitch-mono">.json</code>{' '}
-                  backups.
+                  No panels saved in this browser yet.
                 </p>
               </div>
 
@@ -718,8 +715,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
               </div>
 
               <p className="mt-3.5 px-1 text-xs leading-relaxed text-[#07060c]/65">
-                Standard ESPHome configuration. No proprietary runtime, cloud relay, or
-                dedicated screen-manager container required.
+                Standard ESPHome YAML. No custom runtime or companion add-on.
               </p>
             </div>
           </div>
@@ -735,9 +731,8 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
               Controls that feel familiar from across the room.
             </h2>
             <p className="mt-3 text-base leading-[1.5] text-[#07060c]/65">
-              Each Home Assistant domain gets touch targets suited to how people in the
-              house actually use it—with clear active, pressed, and offline states in both
-              Dark and Light themes.
+              Touch targets sized for wall use, with clear active, pressed, and offline
+              states in Dark and Light themes.
             </p>
           </div>
 
@@ -780,8 +775,8 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
               Screens built on exact hardware presets.
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-[#07060c]/65">
-              Display drivers, touch controllers, and pixel geometry derive from the active
-              board preset. Select a ready board to start configuring it right away.
+              Each preset configures the display driver, touch pins, and resolution. Pick a
+              board to start.
             </p>
 
             <div className="mt-5 space-y-2.5">
@@ -847,12 +842,11 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
                 LOCAL-FIRST ARCHITECTURE
               </p>
               <h3 className="mt-2 text-2xl font-normal leading-[1.15] tracking-[-0.02em] text-[#07060c]">
-                Your home. Your browser. All local.
+                Runs locally on your network.
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-[#07060c]/65">
-                The editor runs completely inside your browser tab. Once flashed, the ESP32
-                screen connects straight to Home Assistant over your home network—even with
-                your laptop turned off.
+                The editor runs in your browser. Once flashed, the panel talks directly to Home
+                Assistant over your LAN.
               </p>
 
               {/* Simple 3-Node Local Flow */}
@@ -921,13 +915,8 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
                 className="mt-0.5 shrink-0 text-[#4f44e1]"
               />
               <p>
-                <strong className="font-medium text-[#07060c]">
-                  No server, no account, no subscription.
-                </strong>{' '}
-                Your <code className="stitch-mono">HA_URL</code> and{' '}
-                <code className="stitch-mono">HA_TOKEN</code> stay in dedicated browser{' '}
-                <code className="stitch-mono">localStorage</code> keys and are never written
-                to exported JSON files or <code className="stitch-mono">panel.yaml</code>.
+                <strong className="font-medium text-[#07060c]">No account or server.</strong>{' '}
+                Home Assistant credentials stay in this browser and are never included in exports.
               </p>
             </div>
           </div>
@@ -948,7 +937,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
                 </span>
               </div>
               <p className="stitch-mono mt-1 text-[11px] text-[#07060c]/55">
-                Browser-only panel designer. Keep Wi-Fi and API keys in your local secrets.yaml.
+                Keep Wi-Fi credentials in your local secrets.yaml.
               </p>
             </div>
 

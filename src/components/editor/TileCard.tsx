@@ -76,7 +76,6 @@ export function TileCard({
   const palette = THEME_PALETTES[panelTheme];
   const resolvedEntity = entity ?? findMockEntity(tile.entityId);
   const isCompact = tile.colSpan === 1 && tile.rowSpan === 1;
-  const isLarge = tile.colSpan === 2 && tile.rowSpan === 2;
   const isSimulate = mode === 'simulate';
 
   const [isPressed, setIsPressed] = useState(false);
@@ -346,10 +345,8 @@ export function TileCard({
               : 'Entity offline'
             : subtitleContent === 'default'
               ? isCompact
-                ? 'Tap · Hold dimmer'
-                : isLarge
-                  ? 'Large Dimmer'
-                  : 'Inline Brightness'
+                ? 'Hold to dim'
+                : 'Brightness'
               : subtitleContent === 'state'
                 ? isOn
                   ? `${brightness}%`

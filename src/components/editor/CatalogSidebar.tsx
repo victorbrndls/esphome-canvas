@@ -492,8 +492,8 @@ export function CatalogSidebar({
                 {hasCustomCatalog && haCatalog.entities.length === 0
                   ? 'Supports light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.'
                   : hideDiagnostic && diagnosticCount > 0
-                    ? 'Try another keyword, clear the domain filter, or show hidden config/diagnostic entities.'
-                    : 'Try another keyword or clear the domain filter.'}
+                    ? 'Try another search, clear filters, or show hidden entities.'
+                    : 'Try another search or clear filters.'}
               </p>
             </div>
           ) : (
