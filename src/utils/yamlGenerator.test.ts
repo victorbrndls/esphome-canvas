@@ -80,6 +80,20 @@ function assertValidYamlStructure(yaml: string): void {
   const ids = extractDeclaredIds(yaml);
   const uniqueIds = new Set(ids);
   expect(ids.length).toBe(uniqueIds.size);
+
+  // lvgl.slider.update does not accept min_value / max_value in ESPHome LVGL
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(/^(\s*)-\s+lvgl\.slider\.update:/);
+    if (!match) continue;
+    const baseIndent = match[1].length;
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const next = lines[j];
+      if (!next.trim()) continue;
+      const indent = next.match(/^( *)/)?.[1].length ?? 0;
+      if (indent <= baseIndent) break;
+      expect(next).not.toMatch(/^\s*(?:min_value|max_value):/);
+    }
+  }
 }
 
 describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
@@ -823,6 +837,10 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('type: FLEX');
     expect(yaml).toContain('flex_flow: ROW');
     expect(yaml).toContain('text: "Lounge"');
+    expect(yaml).toContain('pad_top: 0\n      pad_bottom: 0');
+    expect(yaml).toContain('id: style_subpill');
+    expect(yaml).toContain('pad_all: 0');
+    expect(yaml).toMatch(/id: header_wifi_box[\s\S]*?pad_all: 0/);
     expect(yaml).toContain('on_client_connected:\n    - lvgl.widget.hide: header_api_warn');
     expect(yaml).toContain('on_client_disconnected:\n    - lvgl.widget.show: header_api_warn');
     expect(yaml).not.toContain('id: header_status_dot');
@@ -1011,6 +1029,7 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('data_template:');
     expect(yaml).toContain('rgb_color: "{{ [255, 166, 87] }}"');
     expect(yaml).toContain('attribute: color_temp_kelvin');
+    expect(yaml).toContain('lv_slider_set_range(id(dimmer_modal_ct_slider), 2200, 6500);');
   });
 
   it('emits fan, lock hold/pin safety with substitutions, media, and sensor gauges/thresholds', () => {

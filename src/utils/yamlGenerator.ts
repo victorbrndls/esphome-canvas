@@ -709,6 +709,8 @@ function buildStyleDefinitionsLines(theme: ThemeMode): string[] {
     `      text_color: ${toLvglHex(p.headerText)}`,
     `      pad_left: ${GEOMETRY_TOKENS.headerPadXPx}`,
     `      pad_right: ${GEOMETRY_TOKENS.headerPadXPx}`,
+    '      pad_top: 0',
+    '      pad_bottom: 0',
     `    - id: ${STYLE_IDS.tile}`,
     `      bg_color: ${toLvglHex(p.tileBg)}`,
     '      bg_opa: COVER',
@@ -750,42 +752,49 @@ function buildStyleDefinitionsLines(theme: ThemeMode): string[] {
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.subPillText)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.subpillPressed}`,
     `      bg_color: ${toLvglHex(p.subPillPressedBg)}`,
     '      bg_opa: COVER',
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.subPillText)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.amberPill}`,
     `      bg_color: ${toLvglHex(p.amber.softBg)}`,
     '      bg_opa: COVER',
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.amber.text)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.skyPill}`,
     `      bg_color: ${toLvglHex(p.sky.softBg)}`,
     '      bg_opa: COVER',
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.sky.text)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.indigoPill}`,
     `      bg_color: ${toLvglHex(p.indigo.softBg)}`,
     '      bg_opa: COVER',
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.indigo.text)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.emeraldPill}`,
     `      bg_color: ${toLvglHex(p.emerald.softBg)}`,
     '      bg_opa: COVER',
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.emerald.text)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.rosePill}`,
     `      bg_color: ${toLvglHex(p.rose.softBg)}`,
     '      bg_opa: COVER',
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.rose.text)}`,
+    '      pad_all: 0',
     `    - id: ${STYLE_IDS.sliderTrack}`,
     `      bg_color: ${toLvglHex(p.sliderTrackBg)}`,
     '      bg_opa: COVER',
@@ -914,6 +923,7 @@ function buildClimateModalWidgets(geometry: CanvasGeometry, theme: ThemeMode): s
     `          bg_opa: ${p.modalBackdropOpaPct}%`,
     '          border_width: 0',
     '          radius: 0',
+    '          pad_all: 0',
     '          scrollable: false',
     '          clickable: true',
     '          hidden: true',
@@ -1137,6 +1147,7 @@ function buildPinModalWidgets(geometry: CanvasGeometry, theme: ThemeMode): strin
     `          bg_opa: ${p.modalBackdropOpaPct}%`,
     '          border_width: 0',
     '          radius: 0',
+    '          pad_all: 0',
     '          scrollable: false',
     '          clickable: true',
     '          hidden: true',
@@ -1218,6 +1229,7 @@ function buildPinModalWidgets(geometry: CanvasGeometry, theme: ThemeMode): strin
       '                      border_width: 1',
       `                      border_color: ${toLvglHex(p.tileBorder)}`,
       '                      radius: 999',
+      '                      pad_all: 0',
       '                      clickable: false',
       '                      scrollable: false'
     );
@@ -1411,6 +1423,7 @@ function buildTopLayerDimmerModal(
     `          bg_opa: ${p.modalBackdropOpaPct}%`,
     '          border_width: 0',
     '          radius: 0',
+    '          pad_all: 0',
     '          scrollable: false',
     '          clickable: true',
     '          hidden: true',
@@ -1684,6 +1697,7 @@ function buildTopLayerDimmerModal(
         `                            border_color: ${toLvglHex(p.tileBorder)}`,
         '                            border_width: 1',
         '                            radius: 999',
+        '                            pad_all: 0',
         '                            on_short_click:',
         '                              - if:',
         '                                  condition:',
@@ -1836,15 +1850,14 @@ function buildTileWidgetLines(
       }
       if (multiPageCtx?.projectHasDimmerColorTemp) {
         if (tileCt) {
-          lines.push('                  - lvgl.widget.show: dimmer_modal_ct_group');
-          lines.push('                  - lvgl.slider.update:');
-          lines.push('                      id: dimmer_modal_ct_slider');
-          lines.push(`                      min_value: ${minKelvin}`);
-          lines.push(`                      max_value: ${maxKelvin}`);
           lines.push(
+            '                  - lvgl.widget.show: dimmer_modal_ct_group',
+            `                  - lambda: 'lv_slider_set_range(id(dimmer_modal_ct_slider), ${minKelvin}, ${maxKelvin});'`,
+            '                  - lvgl.slider.update:',
+            '                      id: dimmer_modal_ct_slider',
             entitySub.colorTempGlobalId
-              ? `                      value: !lambda 'return id(${entitySub.colorTempGlobalId});'`
-              : '                      value: 3200'
+              ? `                      value: !lambda 'return std::max(${minKelvin}, std::min(${maxKelvin}, id(${entitySub.colorTempGlobalId})));'`
+              : `                      value: ${Math.max(minKelvin, Math.min(maxKelvin, 3200))}`
           );
           lines.push('                  - lvgl.label.update:');
           lines.push('                      id: dimmer_modal_ct_val_lbl');
@@ -5365,6 +5378,7 @@ function buildHeaderWidgetsLines(
       `                  bg_color: ${toLvglHex(palette.headerMutedText)}`,
       '                  bg_opa: COVER',
       '                  border_width: 0',
+      '                  pad_all: 0',
       '                  clickable: false',
       '                  scrollable: false'
     );
@@ -5375,10 +5389,12 @@ function buildHeaderWidgetsLines(
       `                  id: ${hw.apiIndicatorId}`,
       `                  height: ${GEOMETRY_TOKENS.headerChipHeightPx}`,
       '                  width: SIZE_CONTENT',
+      `                  styles: ${STYLE_IDS.amberPill}`,
       '                  pad_left: 6',
       '                  pad_right: 6',
+      '                  pad_top: 0',
+      '                  pad_bottom: 0',
       `                  radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
-      `                  styles: ${STYLE_IDS.amberPill}`,
       '                  clickable: false',
       '                  scrollable: false',
       '                  widgets:',
@@ -5405,6 +5421,7 @@ function buildHeaderWidgetsLines(
       '                  height: 1',
       '                  bg_opa: TRANSP',
       '                  border_width: 0',
+      '                  pad_all: 0',
       '                  clickable: false',
       '                  scrollable: false'
     );
@@ -5419,6 +5436,7 @@ function buildHeaderWidgetsLines(
       '                  width: SIZE_CONTENT',
       '                  bg_opa: TRANSP',
       '                  border_width: 0',
+      '                  pad_all: 0',
       '                  scrollable: false',
       '                  clickable: false',
       '                  layout:',
@@ -5458,6 +5476,7 @@ function buildHeaderWidgetsLines(
           `                        bg_color: ${toLvglHex(isCurrent ? palette.headerText : palette.headerMutedText)}`,
           `                        bg_opa: ${isCurrent ? 'COVER' : '45%'}`,
           '                        border_width: 0',
+          '                        pad_all: 0',
           ...(targetPageId
             ? [
                 '                        on_short_click:',
@@ -5509,10 +5528,12 @@ function buildHeaderWidgetsLines(
         `                  id: ${b.chipId}`,
         `                  height: ${GEOMETRY_TOKENS.headerChipHeightPx}`,
         '                  width: SIZE_CONTENT',
+        `                  styles: ${STYLE_IDS.subpill}`,
         `                  pad_left: ${GEOMETRY_TOKENS.headerChipPadXPx}`,
         `                  pad_right: ${GEOMETRY_TOKENS.headerChipPadXPx}`,
+        '                  pad_top: 0',
+        '                  pad_bottom: 0',
         `                  radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
-        `                  styles: ${STYLE_IDS.subpill}`,
         '                  scrollable: false',
         `                  clickable: ${isInteractive ? 'true' : 'false'}`,
         '                  layout:',
@@ -5617,6 +5638,7 @@ function buildHeaderWidgetsLines(
         '                  width: SIZE_CONTENT',
         '                  bg_opa: TRANSP',
         '                  border_width: 0',
+        '                  pad_all: 0',
         '                  scrollable: false',
         '                  clickable: false',
         ...(ref.visibility === 'weak' ? ['                  hidden: true'] : []),
@@ -5652,6 +5674,7 @@ function buildHeaderWidgetsLines(
           '                  width: SIZE_CONTENT',
           '                  bg_opa: TRANSP',
           '                  border_width: 0',
+          '                  pad_all: 0',
           '                  scrollable: false',
           '                  clickable: false',
           '                  layout:',
@@ -5695,6 +5718,7 @@ function buildHeaderWidgetsLines(
         `                  width: ${GEOMETRY_TOKENS.headerSleepBtnSizePx}`,
         `                  height: ${GEOMETRY_TOKENS.headerSleepBtnSizePx}`,
         `                  radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+        '                  pad_all: 0',
         `                  styles: ${STYLE_IDS.subpill}`,
         '                  pressed:',
         `                    styles: ${STYLE_IDS.subpillPressed}`,
