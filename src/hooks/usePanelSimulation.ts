@@ -26,6 +26,7 @@ export interface ResolvedTileSimState {
 }
 
 interface SimEntryOverride {
+  sourceEntity?: HaCatalogEntity;
   isOn?: boolean;
   brightness?: number;
   lastNonZeroBrightness?: number;
@@ -35,6 +36,19 @@ interface SimEntryOverride {
   lastChangedMs?: number;
   lastUpdatedMs?: number;
   lastReportedMs?: number;
+}
+
+function resolveActiveOverride(
+  override: SimEntryOverride | undefined,
+  resolvedEntity: HaCatalogEntity | undefined
+): SimEntryOverride | undefined {
+  if (!override) {
+    return undefined;
+  }
+  if ('sourceEntity' in override && override.sourceEntity !== resolvedEntity) {
+    return undefined;
+  }
+  return override;
 }
 
 interface UsePanelSimulationOptions {
@@ -146,7 +160,7 @@ export function usePanelSimulation({
       const resolvedEntity =
         entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
       const baseline = resolveBaselineState(tile, resolvedEntity);
-      const override = overrides[key];
+      const override = resolveActiveOverride(overrides[key], resolvedEntity);
 
       const isFaultInjected = allUnavailable || unavailableKeys.has(key);
       const unavailable = baseline.unavailable || isFaultInjected;
@@ -191,7 +205,7 @@ export function usePanelSimulation({
       const now = Date.now();
 
       setOverrides((prev) => {
-        const current = prev[key];
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
         const currentIsOn = current?.isOn ?? baseline.isOn;
         const nextIsOn = !currentIsOn;
         const rememberedBrightness =
@@ -202,6 +216,7 @@ export function usePanelSimulation({
             ...prev,
             [key]: {
               ...current,
+              sourceEntity: resolvedEntity,
               isOn: nextIsOn,
               brightness: nextIsOn ? (rememberedBrightness > 0 ? rememberedBrightness : 75) : 0,
               lastNonZeroBrightness:
@@ -219,6 +234,7 @@ export function usePanelSimulation({
           ...prev,
           [key]: {
             ...current,
+            sourceEntity: resolvedEntity,
             isOn: nextIsOn,
             lastChangedMs: now,
             lastUpdatedMs: now,
@@ -237,16 +253,19 @@ export function usePanelSimulation({
         return;
       }
       const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
       const clamped = clampPercent(nextBrightness);
       const now = Date.now();
       const onStateChanged = (clamped > 0) !== state.isOn;
 
       setOverrides((prev) => {
-        const current = prev[key];
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
         return {
           ...prev,
           [key]: {
             ...current,
+            sourceEntity: resolvedEntity,
             isOn: clamped > 0,
             brightness: clamped,
             lastNonZeroBrightness:
@@ -261,7 +280,7 @@ export function usePanelSimulation({
         };
       });
     },
-    [getTileSimState]
+    [entitiesById, getTileSimState]
   );
 
   const setCoverPosition = useCallback(
@@ -271,23 +290,29 @@ export function usePanelSimulation({
         return;
       }
       const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
       const clamped = clampPercent(nextPosition);
       const now = Date.now();
       const openStateChanged = (clamped > 0) !== (state.coverPosition > 0);
 
-      setOverrides((prev) => ({
-        ...prev,
-        [key]: {
-          ...prev[key],
-          coverPosition: clamped,
-          coverCommand: null,
-          ...(openStateChanged ? { lastChangedMs: now } : {}),
-          lastUpdatedMs: now,
-          lastReportedMs: now,
-        },
-      }));
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            coverPosition: clamped,
+            coverCommand: null,
+            ...(openStateChanged ? { lastChangedMs: now } : {}),
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
     },
-    [getTileSimState]
+    [entitiesById, getTileSimState]
   );
 
   const runCoverCommand = useCallback(
@@ -297,10 +322,12 @@ export function usePanelSimulation({
         return;
       }
       const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
       const now = Date.now();
 
       setOverrides((prev) => {
-        const current = prev[key];
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
         const nextPosition =
           command === 'open'
             ? 100
@@ -311,6 +338,7 @@ export function usePanelSimulation({
           ...prev,
           [key]: {
             ...current,
+            sourceEntity: resolvedEntity,
             coverPosition: nextPosition,
             coverCommand: command,
             ...(command === 'open' || command === 'close' ? { lastChangedMs: now } : {}),
@@ -320,7 +348,7 @@ export function usePanelSimulation({
         };
       });
     },
-    [getTileSimState]
+    [entitiesById, getTileSimState]
   );
 
   const runAction = useCallback(
@@ -330,26 +358,32 @@ export function usePanelSimulation({
         return;
       }
       const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
       const now = Date.now();
       const expiresAt = now + INTERACTION_TOKENS.actionFeedbackMs;
 
-      setOverrides((prev) => ({
-        ...prev,
-        [key]: {
-          ...prev[key],
-          actionFeedbackUntil: expiresAt,
-          lastChangedMs: now,
-          lastUpdatedMs: now,
-          lastReportedMs: now,
-        },
-      }));
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            actionFeedbackUntil: expiresAt,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
 
       const timerId = window.setTimeout(() => {
         setActionTick((tick) => tick + 1);
       }, INTERACTION_TOKENS.actionFeedbackMs + 20);
       actionTimersRef.current.push(timerId);
     },
-    [getTileSimState]
+    [entitiesById, getTileSimState]
   );
 
   const openDimmerModal = useCallback(

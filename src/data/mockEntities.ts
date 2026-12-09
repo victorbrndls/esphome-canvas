@@ -13,12 +13,20 @@ export const HA_ENTITY_DOMAINS = [
 
 export type HaEntityDomain = (typeof HA_ENTITY_DOMAINS)[number];
 
+export interface HaArea {
+  areaId: string;
+  name: string;
+  icon?: string;
+}
+
 export interface HaCatalogEntity {
   entityId: string;
   domain: HaEntityDomain;
   friendlyName: string;
   icon: string;
   state: string;
+  areaId?: string;
+  areaName?: string;
   lastChanged?: string;
   lastUpdated?: string;
   lastReported?: string;
@@ -46,6 +54,15 @@ export const DOMAIN_DISPLAY_LABELS: Record<HaEntityDomain, string> = {
   script: 'Script',
 };
 
+export const MOCK_HA_AREAS: HaArea[] = [
+  { areaId: 'bedroom', name: 'Bedroom', icon: 'mdi:sleep' },
+  { areaId: 'garage', name: 'Garage', icon: 'mdi:garage-variant' },
+  { areaId: 'kitchen', name: 'Kitchen', icon: 'mdi:coffee-maker-outline' },
+  { areaId: 'living_room', name: 'Living Room', icon: 'mdi:television' },
+  { areaId: 'office', name: 'Office', icon: 'mdi:lamp' },
+  { areaId: 'patio', name: 'Patio', icon: 'mdi:fan' },
+];
+
 const MOCK_BASE_MS = Date.now();
 const minsAgo = (minutes: number): string => new Date(MOCK_BASE_MS - minutes * 60_000).toISOString();
 
@@ -56,6 +73,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Ceiling Light',
     icon: 'mdi:ceiling-light',
     state: 'on',
+    areaId: 'living_room',
+    areaName: 'Living Room',
     lastChanged: minsAgo(18),
     lastUpdated: minsAgo(18),
     lastReported: minsAgo(4),
@@ -69,6 +88,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Floor Lamp',
     icon: 'mdi:floor-lamp',
     state: 'on',
+    areaId: 'living_room',
+    areaName: 'Living Room',
     lastChanged: minsAgo(42),
     lastUpdated: minsAgo(12),
     lastReported: minsAgo(3),
@@ -83,6 +104,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Kitchen Island',
     icon: 'mdi:brightness-6',
     state: 'on',
+    areaId: 'kitchen',
+    areaName: 'Kitchen',
     lastChanged: minsAgo(95),
     lastUpdated: minsAgo(25),
     lastReported: minsAgo(5),
@@ -97,6 +120,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Espresso Machine',
     icon: 'mdi:coffee-maker-outline',
     state: 'off',
+    areaId: 'kitchen',
+    areaName: 'Kitchen',
     lastChanged: minsAgo(180),
     lastUpdated: minsAgo(180),
     lastReported: minsAgo(15),
@@ -108,6 +133,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Patio Fan',
     icon: 'mdi:fan',
     state: 'on',
+    areaId: 'patio',
+    areaName: 'Patio',
     lastChanged: minsAgo(34),
     lastUpdated: minsAgo(34),
     lastReported: minsAgo(6),
@@ -141,6 +168,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Window Blinds',
     icon: 'mdi:blinds',
     state: 'open',
+    areaId: 'living_room',
+    areaName: 'Living Room',
     lastChanged: minsAgo(65),
     lastUpdated: minsAgo(20),
     lastReported: minsAgo(8),
@@ -155,6 +184,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Master Curtains',
     icon: 'mdi:curtains',
     state: 'open',
+    areaId: 'bedroom',
+    areaName: 'Bedroom',
     lastChanged: minsAgo(130),
     lastUpdated: minsAgo(55),
     lastReported: minsAgo(10),
@@ -169,6 +200,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Garage Shutter',
     icon: 'mdi:window-shutter',
     state: 'closed',
+    areaId: 'garage',
+    areaName: 'Garage',
     lastChanged: minsAgo(310),
     lastUpdated: minsAgo(310),
     lastReported: minsAgo(22),
@@ -182,6 +215,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Temperature',
     icon: 'mdi:thermometer',
     state: '22.4',
+    areaId: 'living_room',
+    areaName: 'Living Room',
     lastChanged: minsAgo(9),
     lastUpdated: minsAgo(9),
     lastReported: minsAgo(2),
@@ -195,6 +230,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Humidity',
     icon: 'mdi:water-percent',
     state: '48',
+    areaId: 'living_room',
+    areaName: 'Living Room',
     lastChanged: minsAgo(27),
     lastUpdated: minsAgo(27),
     lastReported: minsAgo(3),
@@ -208,6 +245,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Solar Power',
     icon: 'mdi:flash-outline',
     state: '1420',
+    areaId: 'garage',
+    areaName: 'Garage',
     lastChanged: minsAgo(5),
     lastUpdated: minsAgo(5),
     lastReported: minsAgo(2),
@@ -221,6 +260,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Movie Night',
     icon: 'mdi:television',
     state: 'scening',
+    areaId: 'living_room',
+    areaName: 'Living Room',
     lastChanged: minsAgo(780),
     lastUpdated: minsAgo(780),
     lastReported: minsAgo(780),
@@ -232,6 +273,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Bright Morning',
     icon: 'mdi:white-balance-sunny',
     state: 'scening',
+    areaId: 'bedroom',
+    areaName: 'Bedroom',
     lastChanged: minsAgo(600),
     lastUpdated: minsAgo(600),
     lastReported: minsAgo(600),
@@ -243,6 +286,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Goodnight Routine',
     icon: 'mdi:script-text-outline',
     state: 'off',
+    areaId: 'bedroom',
+    areaName: 'Bedroom',
     lastChanged: minsAgo(720),
     lastUpdated: minsAgo(720),
     lastReported: minsAgo(720),
@@ -265,6 +310,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Front Door',
     icon: 'mdi:door-open',
     state: 'off',
+    areaId: 'garage',
+    areaName: 'Garage',
     lastChanged: minsAgo(52),
     lastUpdated: minsAgo(52),
     lastReported: minsAgo(7),
@@ -291,6 +338,8 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Office Motion Lights',
     icon: 'mdi:robot-outline',
     state: 'on',
+    areaId: 'office',
+    areaName: 'Office',
     lastChanged: minsAgo(110),
     lastUpdated: minsAgo(15),
     lastReported: minsAgo(15),

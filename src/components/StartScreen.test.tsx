@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MOCK_HA_ENTITIES } from '../data/mockEntities';
+import { MOCK_HA_AREAS, MOCK_HA_ENTITIES } from '../data/mockEntities';
 import { HaCatalogState } from '../hooks/useHaCatalog';
 import { listProjects, saveProject } from '../storage/projectStorage';
 import { CanvasProject, createNewProject } from '../types/project';
@@ -16,13 +16,16 @@ function createMockHaCatalog(overrides: Partial<HaCatalogState> = {}): HaCatalog
     mode: 'mock',
     haUrl: null,
     entities,
+    areas: MOCK_HA_AREAS,
     entitiesById: new Map(entities.map((e) => [e.entityId, e])),
     error: null,
+    isReconnecting: false,
     lastSyncedAt: null,
     connect: vi.fn(async () => ({
       ok: true as const,
       url: 'http://ha.local:8123',
       entities: [],
+      areas: [],
       totalRawStates: 0,
     })),
     importSnapshot: vi.fn(() => ({

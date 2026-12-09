@@ -28,6 +28,8 @@ function isValidStoredEntity(value: unknown): value is HaCatalogEntity {
     typeof value.friendlyName === 'string' &&
     typeof value.icon === 'string' &&
     typeof value.state === 'string' &&
+    (value.areaId === undefined || typeof value.areaId === 'string') &&
+    (value.areaName === undefined || typeof value.areaName === 'string') &&
     isPlainRecord(value.attributes)
   );
 }

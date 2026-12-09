@@ -285,6 +285,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           selectedTileId={selectedTileId}
           theme={project.theme}
           mode={canvasMode}
+          isLiveStreamActive={haCatalog.mode === 'live' && haCatalog.status === 'connected'}
           activeDrag={activeDrag}
           onModeChange={handleModeChange}
           onThemeChange={(theme) => handleUpdateProject((prev) => ({ ...prev, theme }))}

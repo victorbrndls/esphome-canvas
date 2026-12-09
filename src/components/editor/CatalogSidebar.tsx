@@ -10,6 +10,8 @@ import {
 } from 'react';
 import {
   mdiCheckCircleOutline,
+  mdiChevronDown,
+  mdiChevronRight,
   mdiClose,
   mdiDatabaseOutline,
   mdiLinkOff,
@@ -23,6 +25,7 @@ import { resolveMdiPath } from '../../data/mdiIcons';
 import {
   DOMAIN_DISPLAY_LABELS,
   HA_ENTITY_DOMAINS,
+  HaArea,
   HaCatalogEntity,
   HaEntityDomain,
 } from '../../data/mockEntities';
@@ -96,6 +99,15 @@ function formatEntityStatePreview(entity: HaCatalogEntity): string {
   return entity.state;
 }
 
+const UNASSIGNED_ROOM_KEY = '__unassigned__';
+
+interface RoomSection {
+  key: string;
+  name: string;
+  icon?: string;
+  entities: HaCatalogEntity[];
+}
+
 export function CatalogSidebar({
   haCatalog,
   onStartDrag,
@@ -103,8 +115,10 @@ export function CatalogSidebar({
   onQuickAddEntity,
 }: CatalogSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedRoom, setSelectedRoom] = useState<string>('all');
   const [selectedDomain, setSelectedDomain] = useState<DomainFilter>('all');
   const [hideDiagnostic, setHideDiagnostic] = useState(true);
+  const [collapsedRooms, setCollapsedRooms] = useState<ReadonlySet<string>>(() => new Set());
   const [isConnectionModalOpen, setIsConnectionModalOpen] = useState(false);
   const [connectionModalMethod, setConnectionModalMethod] = useState<
     HaConnectionMethod | undefined
@@ -213,20 +227,78 @@ export function CatalogSidebar({
     [haCatalog.entities, hideDiagnostic]
   );
 
+  const catalogAreas = useMemo<HaArea[]>(() => {
+    const byId = new Map<string, HaArea>(haCatalog.areas.map((area) => [area.areaId, area]));
+    for (const entity of haCatalog.entities) {
+      if (entity.areaId && entity.areaName && !byId.has(entity.areaId)) {
+        byId.set(entity.areaId, {
+          areaId: entity.areaId,
+          name: entity.areaName,
+        });
+      }
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
+        a.areaId.localeCompare(b.areaId)
+    );
+  }, [haCatalog.areas, haCatalog.entities]);
+
+  const hasAreas = catalogAreas.length > 0;
+
+  useEffect(() => {
+    if (selectedRoom === 'all') {
+      return;
+    }
+    if (!hasAreas) {
+      setSelectedRoom('all');
+      return;
+    }
+    if (
+      selectedRoom !== UNASSIGNED_ROOM_KEY &&
+      !catalogAreas.some((area) => area.areaId === selectedRoom)
+    ) {
+      setSelectedRoom('all');
+    }
+  }, [catalogAreas, hasAreas, selectedRoom]);
+
+  const { roomCounts, unassignedCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unassigned = 0;
+    for (const entity of visiblePool) {
+      if (entity.areaId) {
+        counts.set(entity.areaId, (counts.get(entity.areaId) ?? 0) + 1);
+      } else {
+        unassigned += 1;
+      }
+    }
+    return { roomCounts: counts, unassignedCount: unassigned };
+  }, [visiblePool]);
+
+  const roomFilteredPool = useMemo(() => {
+    if (!hasAreas || selectedRoom === 'all') {
+      return visiblePool;
+    }
+    if (selectedRoom === UNASSIGNED_ROOM_KEY) {
+      return visiblePool.filter((entity) => !entity.areaId);
+    }
+    return visiblePool.filter((entity) => entity.areaId === selectedRoom);
+  }, [hasAreas, selectedRoom, visiblePool]);
+
   const domainCounts = useMemo(() => {
     const counts = new Map<HaEntityDomain, number>();
     for (const domain of HA_ENTITY_DOMAINS) {
       counts.set(domain, 0);
     }
-    for (const entity of visiblePool) {
+    for (const entity of roomFilteredPool) {
       counts.set(entity.domain, (counts.get(entity.domain) ?? 0) + 1);
     }
     return counts;
-  }, [visiblePool]);
+  }, [roomFilteredPool]);
 
   const filteredEntities = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
-    return visiblePool.filter((entity) => {
+    return roomFilteredPool.filter((entity) => {
       if (selectedDomain !== 'all' && entity.domain !== selectedDomain) {
         return false;
       }
@@ -235,10 +307,92 @@ export function CatalogSidebar({
       }
       return (
         entity.friendlyName.toLowerCase().includes(needle) ||
-        entity.entityId.toLowerCase().includes(needle)
+        entity.entityId.toLowerCase().includes(needle) ||
+        (entity.areaName?.toLowerCase().includes(needle) ?? false)
       );
     });
-  }, [visiblePool, searchQuery, selectedDomain]);
+  }, [roomFilteredPool, searchQuery, selectedDomain]);
+
+  const roomSections = useMemo<RoomSection[]>(() => {
+    if (!hasAreas || filteredEntities.length === 0) {
+      return [];
+    }
+    const grouped = new Map<string, HaCatalogEntity[]>();
+    const unassigned: HaCatalogEntity[] = [];
+
+    for (const entity of filteredEntities) {
+      if (entity.areaId) {
+        const list = grouped.get(entity.areaId);
+        if (list) {
+          list.push(entity);
+        } else {
+          grouped.set(entity.areaId, [entity]);
+        }
+      } else {
+        unassigned.push(entity);
+      }
+    }
+
+    const sections: RoomSection[] = [];
+    for (const area of catalogAreas) {
+      const entities = grouped.get(area.areaId);
+      if (entities && entities.length > 0) {
+        sections.push({
+          key: area.areaId,
+          name: area.name,
+          icon: area.icon,
+          entities,
+        });
+      }
+    }
+
+    if (unassigned.length > 0) {
+      sections.push({
+        key: UNASSIGNED_ROOM_KEY,
+        name: 'Unassigned',
+        entities: unassigned,
+      });
+    }
+
+    return sections;
+  }, [catalogAreas, filteredEntities, hasAreas]);
+
+  const isSearching = searchQuery.trim().length > 0;
+  const visibleSectionKeys = useMemo(
+    () => roomSections.map((section) => section.key),
+    [roomSections]
+  );
+  const allVisibleCollapsed =
+    visibleSectionKeys.length > 0 &&
+    visibleSectionKeys.every((key) => collapsedRooms.has(key));
+
+  const toggleRoomCollapse = (roomKey: string) => {
+    setCollapsedRooms((prev) => {
+      const next = new Set(prev);
+      if (next.has(roomKey)) {
+        next.delete(roomKey);
+      } else {
+        next.add(roomKey);
+      }
+      return next;
+    });
+  };
+
+  const toggleCollapseAllRooms = () => {
+    setCollapsedRooms((prev) => {
+      const next = new Set(prev);
+      if (allVisibleCollapsed) {
+        for (const key of visibleSectionKeys) {
+          next.delete(key);
+        }
+      } else {
+        for (const key of visibleSectionKeys) {
+          next.add(key);
+        }
+      }
+      return next;
+    });
+  };
 
   const handleDragStart = (event: DragEvent, item: CanvasDragItem) => {
     const payload = JSON.stringify(item);
@@ -246,6 +400,57 @@ export function CatalogSidebar({
     event.dataTransfer.setData('text/plain', payload);
     event.dataTransfer.effectAllowed = 'copyMove';
     onStartDrag(item);
+  };
+
+  const renderEntityCard = (entity: HaCatalogEntity) => {
+    const blueprint = resolveEntityTileBlueprint(entity);
+    const dragItem: CanvasDragItem = {
+      kind: 'catalog-entity',
+      entityId: entity.entityId,
+    };
+
+    return (
+      <div
+        key={entity.entityId}
+        draggable
+        onDragStart={(event) => handleDragStart(event, dragItem)}
+        onDragEnd={onEndDrag}
+        className="group flex cursor-grab select-none items-center justify-between gap-2 rounded-[16px] border border-white/[0.08] bg-[#181b22] px-3 py-2.5 transition hover:border-white/[0.18] hover:bg-[#1e222b] active:cursor-grabbing"
+      >
+        <div className="flex min-w-0 items-start gap-2.5">
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0e1015] text-[#f2f3f5]/80 transition group-hover:border-[#7c74ff]/45 group-hover:text-white">
+            <MdiIcon path={resolveMdiPath(entity.icon)} size={17} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-medium text-[#f2f3f5]">
+                {entity.friendlyName}
+              </span>
+              <span className="stitch-mono shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[#f2f3f5]/72">
+                {blueprint.badgeLabel}
+              </span>
+            </div>
+            <div className="stitch-mono mt-0.5 truncate text-[10px] text-[#f2f3f5]/45">
+              {entity.entityId}
+            </div>
+            <div className="mt-1 truncate text-[10px] text-[#f2f3f5]/52">
+              State:{' '}
+              <span className="text-[#f2f3f5]/78">{formatEntityStatePreview(entity)}</span>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onQuickAddEntity(entity)}
+          title={`Add ${entity.friendlyName} to canvas`}
+          aria-label={`Add ${entity.friendlyName} to canvas`}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-[#0e1015] text-[#f2f3f5]/70 transition hover:border-[#f2f3f5] hover:bg-[#f2f3f5] hover:text-[#07060c]"
+        >
+          <MdiIcon path={mdiPlus} size={15} />
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -281,13 +486,23 @@ export function CatalogSidebar({
           {isLive && haCatalog.haUrl ? (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2 text-[11px] text-emerald-100">
               <div className="flex min-w-0 items-center gap-1.5">
-                <MdiIcon
-                  path={mdiCheckCircleOutline}
-                  size={14}
-                  className="shrink-0 text-emerald-400"
-                />
+                {haCatalog.isReconnecting ? (
+                  <MdiIcon
+                    path={mdiRefresh}
+                    size={14}
+                    className="shrink-0 animate-spin text-amber-300"
+                  />
+                ) : (
+                  <MdiIcon
+                    path={mdiCheckCircleOutline}
+                    size={14}
+                    className="shrink-0 text-emerald-400"
+                  />
+                )}
                 <span className="stitch-mono truncate text-[10px]" title={haCatalog.haUrl}>
-                  {formatHaHostDisplay(haCatalog.haUrl)}
+                  {haCatalog.isReconnecting
+                    ? 'Reconnecting...'
+                    : formatHaHostDisplay(haCatalog.haUrl)}
                 </span>
               </div>
 
@@ -431,6 +646,37 @@ export function CatalogSidebar({
           )}
         </div>
 
+        {/* Room Filter & Collapse Controls */}
+        {hasAreas && (
+          <div className="mt-2.5 flex items-center gap-1.5">
+            <select
+              aria-label="Filter by room"
+              value={selectedRoom}
+              onChange={(event) => setSelectedRoom(event.target.value)}
+              className="min-w-0 flex-1 rounded-full border border-white/[0.1] bg-[#0b0c10] px-3 py-1.5 text-[11px] text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+            >
+              <option value="all">All rooms ({visiblePool.length})</option>
+              {catalogAreas.map((area) => (
+                <option key={area.areaId} value={area.areaId}>
+                  {area.name} ({roomCounts.get(area.areaId) ?? 0})
+                </option>
+              ))}
+              {unassignedCount > 0 && (
+                <option value={UNASSIGNED_ROOM_KEY}>Unassigned ({unassignedCount})</option>
+              )}
+            </select>
+
+            <button
+              type="button"
+              disabled={isSearching || visibleSectionKeys.length === 0}
+              onClick={toggleCollapseAllRooms}
+              className="stitch-mono shrink-0 rounded-full border border-white/[0.09] bg-[#191c24] px-2.5 py-1.5 text-[10px] text-[#f2f3f5]/72 transition hover:border-white/[0.18] hover:text-[#f2f3f5] disabled:opacity-45"
+            >
+              {allVisibleCollapsed ? 'Expand all' : 'Collapse all'}
+            </button>
+          </div>
+        )}
+
         {/* Domain Filter Pills */}
         <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Filter by domain">
           <button
@@ -442,7 +688,7 @@ export function CatalogSidebar({
                 : 'border border-white/[0.08] bg-[#191c24] text-[#f2f3f5]/62 hover:border-white/[0.18] hover:text-[#f2f3f5]'
             }`}
           >
-            All ({visiblePool.length})
+            All ({roomFilteredPool.length})
           </button>
           {HA_ENTITY_DOMAINS.map((domain) => {
             const isSelected = selectedDomain === domain;
@@ -496,55 +742,45 @@ export function CatalogSidebar({
                     : 'Try another search or clear filters.'}
               </p>
             </div>
+          ) : !hasAreas ? (
+            filteredEntities.map(renderEntityCard)
           ) : (
-            filteredEntities.map((entity) => {
-              const blueprint = resolveEntityTileBlueprint(entity);
-              const dragItem: CanvasDragItem = {
-                kind: 'catalog-entity',
-                entityId: entity.entityId,
-              };
-
+            roomSections.map((section) => {
+              const isExpanded = isSearching || !collapsedRooms.has(section.key);
               return (
-                <div
-                  key={entity.entityId}
-                  draggable
-                  onDragStart={(event) => handleDragStart(event, dragItem)}
-                  onDragEnd={onEndDrag}
-                  className="group flex cursor-grab select-none items-center justify-between gap-2 rounded-[16px] border border-white/[0.08] bg-[#181b22] px-3 py-2.5 transition hover:border-white/[0.18] hover:bg-[#1e222b] active:cursor-grabbing"
-                >
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0e1015] text-[#f2f3f5]/80 transition group-hover:border-[#7c74ff]/45 group-hover:text-white">
-                      <MdiIcon path={resolveMdiPath(entity.icon)} size={17} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-[#f2f3f5]">
-                          {entity.friendlyName}
-                        </span>
-                        <span className="stitch-mono shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[#f2f3f5]/72">
-                          {blueprint.badgeLabel}
-                        </span>
-                      </div>
-                      <div className="stitch-mono mt-0.5 truncate text-[10px] text-[#f2f3f5]/45">
-                        {entity.entityId}
-                      </div>
-                      <div className="mt-1 truncate text-[10px] text-[#f2f3f5]/52">
-                        State:{' '}
-                        <span className="text-[#f2f3f5]/78">{formatEntityStatePreview(entity)}</span>
-                      </div>
-                    </div>
-                  </div>
-
+                <section key={section.key} className="space-y-1.5">
                   <button
                     type="button"
-                    onClick={() => onQuickAddEntity(entity)}
-                    title={`Add ${entity.friendlyName} to canvas`}
-                    aria-label={`Add ${entity.friendlyName} to canvas`}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-[#0e1015] text-[#f2f3f5]/70 transition hover:border-[#f2f3f5] hover:bg-[#f2f3f5] hover:text-[#07060c]"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleRoomCollapse(section.key)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/[0.04]"
                   >
-                    <MdiIcon path={mdiPlus} size={15} />
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <MdiIcon
+                        path={isExpanded ? mdiChevronDown : mdiChevronRight}
+                        size={14}
+                        className="shrink-0 text-[#f2f3f5]/55"
+                      />
+                      {section.icon && (
+                        <MdiIcon
+                          path={resolveMdiPath(section.icon)}
+                          size={13}
+                          className="shrink-0 text-[#f2f3f5]/60"
+                        />
+                      )}
+                      <span className="stitch-mono truncate text-[10px] font-medium uppercase tracking-[0.12em] text-[#f2f3f5]/78">
+                        {section.name}
+                      </span>
+                    </span>
+                    <span className="stitch-mono shrink-0 rounded-full border border-white/[0.08] bg-[#191c24] px-2 py-0.5 text-[10px] text-[#f2f3f5]/65">
+                      {section.entities.length}
+                    </span>
                   </button>
-                </div>
+
+                  {isExpanded && (
+                    <div className="space-y-2">{section.entities.map(renderEntityCard)}</div>
+                  )}
+                </section>
               );
             })
           )}

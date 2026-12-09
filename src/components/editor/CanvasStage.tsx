@@ -35,6 +35,7 @@ interface CanvasStageProps {
   selectedTileId: string | null;
   theme: ThemeMode;
   mode?: CanvasMode;
+  isLiveStreamActive?: boolean;
   activeDrag: CanvasDragItem | null;
   onModeChange?: (mode: CanvasMode) => void;
   onThemeChange: (theme: ThemeMode) => void;
@@ -99,6 +100,7 @@ export function CanvasStage({
   selectedTileId,
   theme,
   mode: controlledMode,
+  isLiveStreamActive = false,
   activeDrag,
   onModeChange,
   onThemeChange,
@@ -469,14 +471,25 @@ export function CanvasStage({
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={simulation.resetSimulation}
-            className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#1c202a] px-3 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#252a36]"
-          >
-            <MdiIcon path={mdiRefresh} size={13} />
-            Reset
-          </button>
+          <div className="flex items-center gap-2">
+            {isLiveStreamActive && (
+              <span
+                title="Receiving live state updates from Home Assistant; interactions here remain local preview only"
+                className="stitch-mono inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-medium text-emerald-200"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                Live HA stream · Read-only
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={simulation.resetSimulation}
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#1c202a] px-3 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#252a36]"
+            >
+              <MdiIcon path={mdiRefresh} size={13} />
+              Reset
+            </button>
+          </div>
         </div>
       )}
 

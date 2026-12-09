@@ -857,7 +857,7 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
                       Browser Editor
                     </div>
                     <div className="mt-0.5 text-[10px] text-[#07060c]/55">
-                      REST discovery
+                      WebSocket sync
                     </div>
                   </div>
 

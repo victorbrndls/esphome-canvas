@@ -18,7 +18,6 @@ import { HaCatalogMode } from '../hooks/useHaCatalog';
 import {
   HA_STATES_JINJA_TEMPLATE,
   HaConnectionError,
-  buildCorsYamlSnippet,
   buildCurlStatesSnippet,
 } from '../services/haClient';
 import { validateHaBaseUrl } from '../storage/haCredentialsStorage';
@@ -70,19 +69,17 @@ export function HaConnectionPicker({
   activeEntityCount,
 }: HaConnectionPickerProps) {
   const [showToken, setShowToken] = useState(false);
-  const [copiedCors, setCopiedCors] = useState(false);
   const [copiedTemplate, setCopiedTemplate] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [showCurlDrawer, setShowCurlDrawer] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isLight = appearance === 'light';
-  const corsSnippet = useMemo(() => buildCorsYamlSnippet(), []);
   const curlSnippet = useMemo(() => buildCurlStatesSnippet(haUrl), [haUrl]);
 
   const isHttpsPage =
     typeof window !== 'undefined' && window.location?.protocol === 'https:';
-  const hasHttpUrlOnHttpsPage = isHttpsPage && /^http:\/\//i.test(haUrl.trim());
+  const hasHttpUrlOnHttpsPage = isHttpsPage && /^(http|ws):\/\//i.test(haUrl.trim());
 
   const templateEditorUrl = useMemo(() => {
     const parsed = validateHaBaseUrl(haUrl);
@@ -160,7 +157,7 @@ export function HaConnectionPicker({
           className={getTabClass(method === 'live')}
         >
           <MdiIcon path={mdiLinkVariant} size={14} />
-          <span className="truncate">HTTPS / Live API</span>
+          <span className="truncate">Live WebSocket</span>
         </button>
 
         <button
@@ -199,9 +196,9 @@ export function HaConnectionPicker({
         </button>
       </div>
 
-      {/* Tab 1: HTTPS / Live API */}
+      {/* Tab 1: Live WebSocket */}
       {method === 'live' && (
-        <div role="tabpanel" aria-label="HTTPS / Live API" className="space-y-3.5">
+        <div role="tabpanel" aria-label="Live WebSocket" className="space-y-3.5">
           <div className={cardClass}>
             <div className="flex items-start gap-2.5">
               <MdiIcon
@@ -211,43 +208,30 @@ export function HaConnectionPicker({
               />
               <div className="min-w-0 flex-1 space-y-2 text-xs">
                 <div>
-                  <p className={`font-medium ${isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}`}>
-                    Allow this browser origin
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className={`font-medium ${isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}`}>
+                      Connect directly over WebSocket
+                    </p>
+                    <span
+                      className={`stitch-mono rounded-full px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] ${
+                        isLight
+                          ? 'border border-[#07060c]/15 bg-white text-[#07060c]/75'
+                          : 'border border-white/[0.12] bg-[#0b0c10] text-[#f2f3f5]/75'
+                      }`}
+                    >
+                      ZERO CORS
+                    </span>
+                  </div>
                   <p
-                    className={`mt-0.5 text-[11px] leading-relaxed ${
+                    className={`mt-1 text-[11px] leading-relaxed ${
                       isLight ? 'text-[#07060c]/65' : 'text-[#f2f3f5]/68'
                     }`}
                   >
-                    Add this snippet to{' '}
-                    <code className="stitch-mono">configuration.yaml</code> and restart Home
-                    Assistant. If this editor is opened over{' '}
-                    <code className="stitch-mono">https://</code>, your Home Assistant URL
-                    must also use{' '}
-                    <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>
-                      https://
-                    </strong>
-                    .
+                    Authenticates on <code className="stitch-mono">/api/websocket</code> after
+                    upgrade—no <code className="stitch-mono">cors_allowed_origins</code> config
+                    or Home Assistant restart needed. Loads your rooms automatically and streams
+                    read-only state updates into Simulate mode.
                   </p>
-                </div>
-
-                <div className={codeFrameClass}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="stitch-mono text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/55">
-                      configuration.yaml
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void copyText(corsSnippet, setCopiedCors)}
-                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#191c24] px-2.5 py-0.5 text-[10px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
-                    >
-                      <MdiIcon path={copiedCors ? mdiCheck : mdiContentCopy} size={12} />
-                      {copiedCors ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <pre className="stitch-mono overflow-x-auto text-[10px] leading-relaxed text-[#aef5ed]">
-                    <code>{corsSnippet}</code>
-                  </pre>
                 </div>
 
                 <p
@@ -276,8 +260,9 @@ export function HaConnectionPicker({
                   className={`mt-0.5 shrink-0 ${isLight ? 'text-amber-700' : 'text-amber-300'}`}
                 />
                 <span>
-                  HTTPS pages cannot connect to <code className="stitch-mono">http://</code>{' '}
-                  URLs. Use an <code className="stitch-mono">https://</code> URL or{' '}
+                  HTTPS pages cannot connect to <code className="stitch-mono">http://</code> or{' '}
+                  <code className="stitch-mono">ws://</code> URLs. Use an{' '}
+                  <code className="stitch-mono">https://</code> URL or{' '}
                   <strong>Entity Snapshot</strong>.
                 </span>
               </div>
@@ -302,10 +287,11 @@ export function HaConnectionPicker({
               </label>
               <input
                 id={urlInputId}
-                type="url"
+                type="text"
+                inputMode="url"
                 value={haUrl}
                 onChange={(event) => onHaUrlChange(event.target.value)}
-                placeholder="https://ha.example.com or http://homeassistant.local:8123"
+                placeholder="http://homeassistant.local:8123 or https://ha.example.com"
                 className={inputClass}
               />
             </div>
@@ -647,7 +633,7 @@ export function HaConnectionPicker({
                     : 'border-white/[0.14] bg-[#0b0c10] text-[#f2f3f5]/85 hover:border-white/25 hover:text-[#f2f3f5]'
                 }`}
               >
-                Use HTTPS / Live API
+                Use Live WebSocket
               </button>
             </div>
           </div>

@@ -1,9 +1,6 @@
-import { useState } from 'react';
 import {
   mdiAlertCircleOutline,
-  mdiCheck,
   mdiCodeTags,
-  mdiContentCopy,
   mdiLinkOff,
   mdiPencilOutline,
   mdiRefresh,
@@ -32,24 +29,10 @@ export function HaConnectionErrorCard({
   onUseSnapshot,
   onDisconnect,
 }: HaConnectionErrorCardProps) {
-  const [copiedSnippet, setCopiedSnippet] = useState(false);
   const isLight = appearance === 'light';
   const showSnapshotAction =
     Boolean(onUseSnapshot) &&
-    (error.kind === 'mixed_content' || error.kind === 'cors_or_network');
-
-  const handleCopySnippet = async () => {
-    if (!error.corsOriginSnippet) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(error.corsOriginSnippet);
-      setCopiedSnippet(true);
-      window.setTimeout(() => setCopiedSnippet(false), 1800);
-    } catch {
-      // Clipboard API unavailable in restricted contexts
-    }
-  };
+    (error.kind === 'mixed_content' || error.kind === 'network' || error.kind === 'timeout');
 
   return (
     <div
@@ -92,44 +75,13 @@ export function HaConnectionErrorCard({
                   : 'border-rose-400/20 bg-[#0b0c10]/80 text-[#f2f3f5]/80'
               }`}
             >
-              Create a token in Home Assistant under{' '}
+              In Home Assistant, open your user{' '}
               <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>Profile</strong> →{' '}
               <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>Security</strong> →{' '}
               <strong className={isLight ? 'text-[#07060c]' : 'text-[#f2f3f5]'}>
                 Long-lived access tokens
               </strong>
-              .
-            </div>
-          )}
-
-          {error.corsOriginSnippet && (
-            <div
-              className={`space-y-1.5 rounded-xl border p-2.5 ${
-                isLight
-                  ? 'border-[#07060c]/15 bg-[#0a0a0c]'
-                  : 'border-white/10 bg-[#08090c]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="stitch-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#f2f3f5]/55">
-                  configuration.yaml
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopySnippet}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#191c24] px-2.5 py-0.5 text-[10px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631]"
-                >
-                  <MdiIcon path={copiedSnippet ? mdiCheck : mdiContentCopy} size={12} />
-                  {copiedSnippet ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <pre className="stitch-mono overflow-x-auto text-[10px] leading-relaxed text-[#aef5ed]">
-                <code>{error.corsOriginSnippet}</code>
-              </pre>
-              <p className="text-[10px] text-[#f2f3f5]/55">
-                Restart Home Assistant after editing{' '}
-                <code className="stitch-mono text-[#f2f3f5]/80">configuration.yaml</code>.
-              </p>
+              , create a new token, and paste it above.
             </div>
           )}
 

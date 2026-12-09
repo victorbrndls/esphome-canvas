@@ -15,6 +15,95 @@ import { DRAG_MIME_TYPE } from './dragTypes';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+interface ScriptedWsResponse {
+  states?: unknown[];
+  areas?: unknown[];
+  devices?: unknown[];
+  entities?: unknown;
+  failOnOpen?: boolean;
+}
+
+function installMockWebSocket(scripts: ScriptedWsResponse[]) {
+  let callIndex = 0;
+  const instances: Array<{ url: string; close: () => void }> = [];
+
+  class ScriptedWebSocket {
+    readyState = 0;
+    onopen: ((event: unknown) => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
+    onclose: ((event: { code?: number }) => void) | null = null;
+    private instanceIndex: number;
+
+    constructor(url: string) {
+      this.instanceIndex = Math.min(callIndex, scripts.length - 1);
+      callIndex += 1;
+      instances.push({ url, close: () => this.close() });
+
+      queueMicrotask(() => {
+        const script = scripts[this.instanceIndex] ?? { states: [] };
+        if (script.failOnOpen) {
+          this.onerror?.({});
+          this.readyState = 3;
+          this.onclose?.({ code: 1006 });
+          return;
+        }
+        this.readyState = 1;
+        this.onopen?.({});
+        this.onmessage?.({ data: JSON.stringify({ type: 'auth_required' }) });
+      });
+    }
+
+    send(raw: string): void {
+      const msg = JSON.parse(raw) as { id?: number; type?: string };
+      if (msg.type === 'auth') {
+        queueMicrotask(() => {
+          this.onmessage?.({ data: JSON.stringify({ type: 'auth_ok' }) });
+        });
+        return;
+      }
+      if (typeof msg.id !== 'number') {
+        return;
+      }
+
+      const id = msg.id;
+      const script = scripts[this.instanceIndex] ?? { states: [] };
+      let result: unknown = [];
+      if (msg.type === 'get_states') {
+        result = script.states ?? [];
+      } else if (msg.type === 'config/area_registry/list') {
+        result = script.areas ?? [];
+      } else if (msg.type === 'config/device_registry/list') {
+        result = script.devices ?? [];
+      } else if (msg.type === 'config/entity_registry/list_for_display') {
+        result = script.entities ?? { entity_categories: {}, entities: [] };
+      } else if (msg.type === 'subscribe_events') {
+        result = null;
+      }
+
+      queueMicrotask(() => {
+        this.onmessage?.({
+          data: JSON.stringify({ id, type: 'result', success: true, result }),
+        });
+      });
+    }
+
+    close(): void {
+      this.readyState = 3;
+      this.onclose?.({ code: 1000 });
+    }
+  }
+
+  globalThis.WebSocket = ScriptedWebSocket as unknown as typeof WebSocket;
+  return {
+    getInstances: () => instances,
+    setNextScript: (nextScript: ScriptedWsResponse) => {
+      scripts[Math.max(0, callIndex - 1)] = nextScript;
+      scripts.push(nextScript);
+    },
+  };
+}
+
 function setInputValue(
   input: HTMLInputElement | HTMLTextAreaElement,
   value: string
@@ -53,7 +142,7 @@ function SidebarHarness() {
 describe('CatalogSidebar live HA connection controls', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
+  const originalWebSocket = globalThis.WebSocket;
 
   beforeEach(() => {
     localStorage.clear();
@@ -63,59 +152,34 @@ describe('CatalogSidebar live HA connection controls', () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
+    globalThis.WebSocket = originalWebSocket;
     act(() => {
       root.unmount();
     });
     container.remove();
   });
 
-  it('connects to live HA, refreshes entities, displays CORS guidance on failure, and disconnects back to mock catalog', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify([
-            {
-              entity_id: 'light.churrasqueira_dimmer',
-              state: 'on',
-              attributes: {
-                friendly_name: 'Churrasqueira Dimmer',
-                supported_color_modes: ['brightness'],
-                brightness: 204,
-              },
+  it('connects to live HA via WebSocket without CORS prompts, refreshes entities, handles errors, and disconnects back to mock catalog', async () => {
+    const wsControl = installMockWebSocket([
+      {
+        areas: [{ area_id: 'patio', name: 'Patio' }],
+        entities: {
+          entity_categories: {},
+          entities: [{ ei: 'light.churrasqueira_dimmer', ai: 'patio' }],
+        },
+        states: [
+          {
+            entity_id: 'light.churrasqueira_dimmer',
+            state: 'on',
+            attributes: {
+              friendly_name: 'Churrasqueira Dimmer',
+              supported_color_modes: ['brightness'],
+              brightness: 204,
             },
-          ]),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify([
-            {
-              entity_id: 'light.churrasqueira_dimmer',
-              state: 'on',
-              attributes: {
-                friendly_name: 'Churrasqueira Dimmer',
-                supported_color_modes: ['brightness'],
-                brightness: 255,
-              },
-            },
-            {
-              entity_id: 'sensor.patio_temp',
-              state: '26.1',
-              attributes: {
-                friendly_name: 'Patio Temp',
-                unit_of_measurement: '°C',
-              },
-            },
-          ]),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-      )
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
-
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+          },
+        ],
+      },
+    ]);
 
     await act(async () => {
       root.render(<SidebarHarness />);
@@ -127,13 +191,15 @@ describe('CatalogSidebar live HA connection controls', () => {
     expect(container.textContent).toContain('Mock HA Catalog');
     expect(container.textContent).toContain('Ceiling Light');
 
-    // Open Connect HA picker modal and submit live API credentials
+    // Open Connect HA picker modal and submit live WebSocket credentials
     await act(async () => {
       findButtonByText(container, 'Connect HA').click();
     });
 
     const dialog = container.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
+    expect(dialog!.textContent).toContain('ZERO CORS');
+    expect(dialog!.textContent).not.toContain('configuration.yaml');
 
     const urlInput = container.querySelector('#sidebar-ha-url') as HTMLInputElement;
     const tokenInput = container.querySelector('#sidebar-ha-token') as HTMLInputElement;
@@ -145,39 +211,96 @@ describe('CatalogSidebar live HA connection controls', () => {
 
     await act(async () => {
       findButtonByText(dialog as HTMLElement, 'Connect').click();
+      await new Promise((r) => setTimeout(r, 15));
     });
 
+    expect(wsControl.getInstances()[0].url).toBe('ws://homeassistant.local:8123/api/websocket');
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.textContent).toContain('Live HA (1)');
     expect(container.textContent).toContain('Churrasqueira Dimmer');
+    expect(container.textContent).toContain('Patio');
     expect(localStorage.getItem(HA_URL_STORAGE_KEY)).toBe('http://homeassistant.local:8123');
     expect(localStorage.getItem(HA_TOKEN_STORAGE_KEY)).toBe('live-token-abc');
 
-    // Refresh loads updated entities
+    // Refresh loads updated entities over the active WebSocket session
+    wsControl.setNextScript({
+      areas: [{ area_id: 'patio', name: 'Patio' }],
+      entities: {
+        entity_categories: {},
+        entities: [
+          { ei: 'light.churrasqueira_dimmer', ai: 'patio' },
+          { ei: 'sensor.patio_temp', ai: 'patio' },
+        ],
+      },
+      states: [
+        {
+          entity_id: 'light.churrasqueira_dimmer',
+          state: 'on',
+          attributes: {
+            friendly_name: 'Churrasqueira Dimmer',
+            supported_color_modes: ['brightness'],
+            brightness: 255,
+          },
+        },
+        {
+          entity_id: 'sensor.patio_temp',
+          state: '26.1',
+          attributes: {
+            friendly_name: 'Patio Temp',
+            unit_of_measurement: '°C',
+          },
+        },
+      ],
+    });
+
     const refreshBtn = container.querySelector(
       'button[aria-label="Refresh Home Assistant entities"]'
     ) as HTMLButtonElement;
     await act(async () => {
       refreshBtn.click();
+      await new Promise((r) => setTimeout(r, 15));
     });
 
     expect(container.textContent).toContain('Live HA (2)');
     expect(container.textContent).toContain('Patio Temp');
     expect(container.textContent).toContain('26.1 °C');
 
-    // Subsequent CORS/network failure displays cors_allowed_origins snippet
+    // Subsequent network failure shows error card with Entity Snapshot fallback and no CORS snippet
+    installMockWebSocket([{ failOnOpen: true }]);
     await act(async () => {
-      refreshBtn.click();
+      findButtonByText(container, 'Disconnect').click();
     });
-    expect(container.textContent).toContain('cors_allowed_origins');
+    await act(async () => {
+      findButtonByText(container, 'Connect HA').click();
+    });
+    const retryDialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    await act(async () => {
+      setInputValue(container.querySelector('#sidebar-ha-url') as HTMLInputElement, 'http://homeassistant.local:8123');
+      setInputValue(container.querySelector('#sidebar-ha-token') as HTMLInputElement, 'live-token-abc');
+    });
+    await act(async () => {
+      findButtonByText(retryDialog, 'Connect').click();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    const errorAlerts = Array.from(container.querySelectorAll('[role="alert"]'));
+    expect(errorAlerts.length).toBeGreaterThan(0);
+    expect(errorAlerts[0].textContent).toContain('Could not connect to Home Assistant WebSocket');
+    expect(errorAlerts[0].textContent).toContain('Use Entity Snapshot');
+    expect(errorAlerts[0].textContent).not.toContain('cors_allowed_origins');
+    expect(errorAlerts[0].textContent).not.toContain('configuration.yaml');
 
     // Disconnect clears stored credentials and restores Mock HA Catalog
-    const disconnectBtn = container.querySelector(
-      'button[aria-label="Disconnect Home Assistant"]'
-    ) as HTMLButtonElement;
     await act(async () => {
-      disconnectBtn.click();
+      findButtonByText(container, 'Disconnect').click();
     });
+    const closeModalBtn = container.querySelector(
+      'button[aria-label="Close connection modal"]'
+    ) as HTMLButtonElement | null;
+    if (closeModalBtn) {
+      await act(async () => {
+        closeModalBtn.click();
+      });
+    }
 
     expect(container.textContent).toContain('Mock HA Catalog');
     expect(container.textContent).toContain('Ceiling Light');
@@ -325,9 +448,9 @@ describe('CatalogSidebar live HA connection controls', () => {
   });
 
   it('hides diagnostic/config entities by default and allows toggling them visible', async () => {
-    const fetchMock = vi.fn(async () =>
-      new Response(
-        JSON.stringify([
+    installMockWebSocket([
+      {
+        states: [
           {
             entity_id: 'switch.0xa4c13803ae3d33cb',
             state: 'off',
@@ -358,16 +481,15 @@ describe('CatalogSidebar live HA connection controls', () => {
               restored: true,
             },
           },
-        ]),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+        ],
+      },
+    ]);
     localStorage.setItem(HA_URL_STORAGE_KEY, 'http://homeassistant.local:8123');
     localStorage.setItem(HA_TOKEN_STORAGE_KEY, 'live-token-abc');
 
     await act(async () => {
       root.render(<SidebarHarness />);
+      await new Promise((r) => setTimeout(r, 20));
     });
 
     // Header shows total live entities (5), domain All pill shows visible count (1)
@@ -412,7 +534,7 @@ describe('CatalogSidebar live HA connection controls', () => {
 
     const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog).not.toBeNull();
-    expect(dialog.textContent).toContain('HTTPS / Live API');
+    expect(dialog.textContent).toContain('Live WebSocket');
     expect(dialog.textContent).toContain('Entity Snapshot');
     expect(dialog.textContent).toContain('HACS');
 
@@ -478,5 +600,70 @@ describe('CatalogSidebar live HA connection controls', () => {
 
     expect(container.textContent).toContain('Mock HA Catalog');
     expect(localStorage.getItem(HA_SNAPSHOT_STORAGE_KEY)).toBeNull();
+  });
+
+  it('groups entities by room (alphabetical with Unassigned last), supports collapsing/expanding, and composes Room + Domain filters', async () => {
+    await act(async () => {
+      root.render(<SidebarHarness />);
+    });
+
+    // Room headers are expanded by default and ordered alphabetically with Unassigned last
+    const roomHeaders = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('section > button[aria-expanded]')
+    );
+    const roomLabels = roomHeaders.map((btn) => btn.textContent?.trim() ?? '');
+    expect(roomLabels.length).toBeGreaterThanOrEqual(6);
+    expect(roomLabels[0]).toContain('Bedroom');
+    expect(roomLabels[roomLabels.length - 1]).toContain('Unassigned');
+    expect(roomHeaders.every((btn) => btn.getAttribute('aria-expanded') === 'true')).toBe(true);
+
+    // Collapse Kitchen section
+    const kitchenBtn = roomHeaders.find((btn) => btn.textContent?.includes('Kitchen'))!;
+    await act(async () => {
+      kitchenBtn.click();
+    });
+    expect(kitchenBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(container.textContent).not.toContain('Espresso Machine');
+
+    // Search force-expands matching collapsed room
+    const searchInput = container.querySelector('input[aria-label="Search entities"]') as HTMLInputElement;
+    await act(async () => {
+      setInputValue(searchInput, 'Espresso');
+    });
+    expect(container.textContent).toContain('Espresso Machine');
+
+    await act(async () => {
+      setInputValue(searchInput, '');
+    });
+    expect(container.textContent).not.toContain('Espresso Machine');
+
+    // Collapse all / Expand all toggle
+    await act(async () => {
+      findButtonByText(container, 'Collapse all').click();
+    });
+    expect(container.textContent).not.toContain('Ceiling Light');
+
+    await act(async () => {
+      findButtonByText(container, 'Expand all').click();
+    });
+    expect(container.textContent).toContain('Ceiling Light');
+
+    // Compose Room filter + Domain filter
+    const roomSelect = container.querySelector('select[aria-label="Filter by room"]') as HTMLSelectElement;
+    await act(async () => {
+      roomSelect.value = 'living_room';
+      roomSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain('Ceiling Light');
+    expect(container.textContent).not.toContain('Espresso Machine');
+    // Domain counts reflect only Living Room entities (2 lights)
+    expect(container.textContent).toContain('Light (2)');
+
+    await act(async () => {
+      findButtonByText(container, 'Cover (1)').click();
+    });
+    expect(container.textContent).toContain('Window Blinds');
+    expect(container.textContent).not.toContain('Ceiling Light');
   });
 });

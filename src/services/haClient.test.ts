@@ -1,17 +1,89 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveEntityTileBlueprint } from '../utils/tileCatalog';
 import {
   HA_COVER_SUPPORT_SET_POSITION,
   HA_STATES_JINJA_TEMPLATE,
-  buildCorsYamlSnippet,
+  HaWebSocketLike,
+  buildHaRegistryLookup,
   buildCurlStatesSnippet,
-  fetchHaStates,
+  connectHaWebSocketSession,
   normalizeHaState,
   normalizeHaStatesPayload,
   parseHaStatesSnapshotJson,
 } from './haClient';
 
-describe('haClient normalization & REST fetching', () => {
+class MockHaWebSocket implements HaWebSocketLike {
+  readonly url: string;
+  readyState = 0; // CONNECTING
+  sentMessages: Array<Record<string, unknown>> = [];
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  onclose: ((event: { code?: number; reason?: string }) => void) | null = null;
+  private listeners = new Map<string, Set<(event: any) => void>>();
+
+  constructor(url: string) {
+    this.url = url;
+  }
+
+  addEventListener(type: string, listener: (event: any) => void): void {
+    const set = this.listeners.get(type) ?? new Set();
+    set.add(listener);
+    this.listeners.set(type, set);
+  }
+
+  removeEventListener(type: string, listener: (event: any) => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  private emit(type: string, event: any) {
+    if (type === 'open') this.onopen?.(event);
+    if (type === 'message') this.onmessage?.(event);
+    if (type === 'error') this.onerror?.(event);
+    if (type === 'close') this.onclose?.(event);
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(event);
+    }
+  }
+
+  send(data: string): void {
+    this.sentMessages.push(JSON.parse(data) as Record<string, unknown>);
+  }
+
+  close(code = 1000, reason = ''): void {
+    this.readyState = 3;
+    this.emit('close', { code, reason });
+  }
+
+  serverOpen(): void {
+    this.readyState = 1;
+    this.emit('open', {});
+  }
+
+  serverSend(payload: unknown): void {
+    this.emit('message', { data: JSON.stringify(payload) });
+  }
+
+  serverError(): void {
+    this.emit('error', {});
+  }
+
+  serverDrop(code = 1006, reason = 'Abnormal closure'): void {
+    this.readyState = 3;
+    this.emit('close', { code, reason });
+  }
+}
+
+async function flushMicrotasks(ticks = 6): Promise<void> {
+  for (let i = 0; i < ticks; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+describe('haClient normalization & WebSocket streaming', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it('normalizes all 10 supported domains and filters out unsupported domains', () => {
     const payload = [
       {
@@ -450,86 +522,480 @@ describe('haClient normalization & REST fetching', () => {
     expect(legacyLight?.attributes.brightnessPercent).toBe(100);
   });
 
-  it('sends Bearer authorization header to normalized /api/states endpoint', async () => {
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        JSON.stringify([
-          {
-            entity_id: 'light.kitchen',
-            state: 'on',
-            attributes: { friendly_name: 'Kitchen', supported_color_modes: ['onoff'] },
-          },
-        ]),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    });
-
-    const result = await fetchHaStates('http://ha.local:8123/', 'my-secret-token', {
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://ha.local:8123/api/states');
-    expect(init.method).toBe('GET');
-    expect((init.headers as Record<string, string>).Authorization).toBe(
-      'Bearer my-secret-token'
+  it('connects over /api/websocket, resolves areas from entity/device registries, and never sends call_service', async () => {
+    const sockets: MockHaWebSocket[] = [];
+    const connectPromise = connectHaWebSocketSession(
+      'http://ha.local:8123/',
+      'my-secret-token',
+      {
+        webSocketFactory: (url) => {
+          const ws = new MockHaWebSocket(url);
+          sockets.push(ws);
+          return ws;
+        },
+        streamBatchMs: 0,
+      }
     );
+
+    expect(sockets).toHaveLength(1);
+    const ws = sockets[0];
+    expect(ws.url).toBe('ws://ha.local:8123/api/websocket');
+
+    ws.serverOpen();
+    ws.serverSend({ type: 'auth_required', ha_version: '2026.1.0' });
+    expect(ws.sentMessages).toEqual([{ type: 'auth', access_token: 'my-secret-token' }]);
+
+    ws.serverSend({ type: 'auth_ok' });
+    await flushMicrotasks();
+
+    const commands = ws.sentMessages.slice(1);
+    const byType = new Map(commands.map((msg) => [msg.type as string, msg.id as number]));
+    expect(byType.has('get_states')).toBe(true);
+    expect(byType.has('config/area_registry/list')).toBe(true);
+    expect(byType.has('config/device_registry/list')).toBe(true);
+    expect(byType.has('config/entity_registry/list_for_display')).toBe(true);
+    expect(byType.has('subscribe_events')).toBe(true);
+    expect(byType.has('call_service')).toBe(false);
+
+    ws.serverSend({
+      id: byType.get('config/area_registry/list'),
+      type: 'result',
+      success: true,
+      result: [
+        { area_id: 'kitchen', name: 'Kitchen', icon: 'mdi:coffee-maker-outline' },
+        { area_id: 'living_room', name: 'Living Room', icon: 'mdi:television' },
+      ],
+    });
+    ws.serverSend({
+      id: byType.get('config/device_registry/list'),
+      type: 'result',
+      success: true,
+      result: [{ id: 'dev-1', area_id: 'living_room' }],
+    });
+    ws.serverSend({
+      id: byType.get('config/entity_registry/list_for_display'),
+      type: 'result',
+      success: true,
+      result: {
+        entity_categories: { '0': 'config', '1': 'diagnostic' },
+        entities: [
+          { ei: 'light.ceiling', di: 'dev-1', ai: null },
+          // Entity area_id overrides device area_id
+          { ei: 'light.island', di: 'dev-1', ai: 'kitchen' },
+          // Diagnostic entity category flagged from registry
+          { ei: 'sensor.ceiling_rssi', di: 'dev-1', ai: null, ec: 1 },
+        ],
+      },
+    });
+    ws.serverSend({
+      id: byType.get('subscribe_events'),
+      type: 'result',
+      success: true,
+      result: null,
+    });
+    ws.serverSend({
+      id: byType.get('get_states'),
+      type: 'result',
+      success: true,
+      result: [
+        {
+          entity_id: 'light.ceiling',
+          state: 'on',
+          attributes: { friendly_name: 'Ceiling', supported_color_modes: ['onoff'] },
+        },
+        {
+          entity_id: 'light.island',
+          state: 'off',
+          attributes: { friendly_name: 'Island', supported_color_modes: ['brightness'] },
+        },
+        {
+          entity_id: 'sensor.ceiling_rssi',
+          state: '-58',
+          attributes: { friendly_name: 'Ceiling RSSI', unit_of_measurement: 'dBm' },
+        },
+        {
+          entity_id: 'input_boolean.vacation',
+          state: 'off',
+          attributes: { friendly_name: 'Vacation Mode' },
+        },
+      ],
+    });
+
+    const result = await connectPromise;
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.url).toBe('http://ha.local:8123');
+      expect(result.areas).toEqual([
+        { areaId: 'kitchen', name: 'Kitchen', icon: 'mdi:coffee-maker-outline' },
+        { areaId: 'living_room', name: 'Living Room', icon: 'mdi:television' },
+      ]);
+      const entitiesMap = new Map(result.entities.map((e) => [e.entityId, e]));
+      expect(entitiesMap.get('light.ceiling')?.areaId).toBe('living_room');
+      expect(entitiesMap.get('light.ceiling')?.areaName).toBe('Living Room');
+      expect(entitiesMap.get('light.island')?.areaId).toBe('kitchen');
+      expect(entitiesMap.get('light.island')?.areaName).toBe('Kitchen');
+      expect(entitiesMap.get('sensor.ceiling_rssi')?.attributes.isDiagnostic).toBe(true);
+      expect(entitiesMap.get('input_boolean.vacation')?.areaId).toBeUndefined();
+      result.session.close();
+    }
   });
 
-  it('classifies 401/403 auth, CORS/network, mixed-content, and payload errors without leaking tokens', async () => {
+  it('falls back to config/entity_registry/list and degrades gracefully when registries fail', async () => {
+    const sockets: MockHaWebSocket[] = [];
+    const connectPromise = connectHaWebSocketSession('https://ha.example.com/hass', 'tok', {
+      webSocketFactory: (url) => {
+        const ws = new MockHaWebSocket(url);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    const ws = sockets[0];
+    expect(ws.url).toBe('wss://ha.example.com/hass/api/websocket');
+    ws.serverOpen();
+    ws.serverSend({ type: 'auth_required' });
+    ws.serverSend({ type: 'auth_ok' });
+    await flushMicrotasks();
+
+    const listForDisplayMsg = ws.sentMessages.find(
+      (m) => m.type === 'config/entity_registry/list_for_display'
+    )!;
+    ws.serverSend({
+      id: listForDisplayMsg.id,
+      type: 'result',
+      success: false,
+      error: { code: 'unknown_command', message: 'Unknown command' },
+    });
+    await flushMicrotasks();
+
+    const fullListMsg = ws.sentMessages.find((m) => m.type === 'config/entity_registry/list')!;
+    expect(fullListMsg).toBeDefined();
+
+    const areaMsg = ws.sentMessages.find((m) => m.type === 'config/area_registry/list')!;
+    const deviceMsg = ws.sentMessages.find((m) => m.type === 'config/device_registry/list')!;
+    const statesMsg = ws.sentMessages.find((m) => m.type === 'get_states')!;
+    const subMsg = ws.sentMessages.find((m) => m.type === 'subscribe_events')!;
+
+    // Simulate failed area/device registries while full entity list has diagnostic flag
+    ws.serverSend({
+      id: areaMsg.id,
+      type: 'result',
+      success: false,
+      error: { code: 'unauthorized', message: 'Forbidden' },
+    });
+    ws.serverSend({
+      id: deviceMsg.id,
+      type: 'result',
+      success: false,
+      error: { code: 'unauthorized', message: 'Forbidden' },
+    });
+    ws.serverSend({
+      id: fullListMsg.id,
+      type: 'result',
+      success: true,
+      result: [
+        {
+          entity_id: 'switch.hidden_helper',
+          hidden_by: 'user',
+          area_id: 'study',
+        },
+      ],
+    });
+    ws.serverSend({ id: subMsg.id, type: 'result', success: true, result: null });
+    ws.serverSend({
+      id: statesMsg.id,
+      type: 'result',
+      success: true,
+      result: [
+        {
+          entity_id: 'switch.hidden_helper',
+          state: 'off',
+          attributes: { friendly_name: 'Hidden Helper' },
+        },
+      ],
+    });
+
+    const result = await connectPromise;
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.entities[0].areaId).toBe('study');
+      expect(result.entities[0].areaName).toBe('Study');
+      expect(result.entities[0].attributes.isDiagnostic).toBe(true);
+      result.session.close();
+    }
+
+    // Direct unit check of buildHaRegistryLookup
+    const lookup = buildHaRegistryLookup(
+      [{ area_id: 'office', name: 'Office' }],
+      [{ id: 'd1', area_id: 'office' }],
+      [{ entity_id: 'light.desk', device_id: 'd1', entity_category: 'config' }]
+    );
+    expect(lookup.entityRegistry.get('light.desk')).toEqual({
+      areaId: 'office',
+      areaName: 'Office',
+      isDiagnostic: true,
+    });
+  });
+
+  it('classifies auth_invalid, network, mixed_content, timeout, and invalid_payload errors without CORS snippets or token leaks', async () => {
     const secretToken = 'never-leak-this-token-xyz';
 
-    const authFetch = vi.fn(async () => new Response('Unauthorized', { status: 401 }));
-    const authResult = await fetchHaStates('http://ha.local:8123', secretToken, {
-      fetchImpl: authFetch as unknown as typeof fetch,
+    // auth_invalid
+    const authSockets: MockHaWebSocket[] = [];
+    const authPromise = connectHaWebSocketSession('http://ha.local:8123', secretToken, {
+      webSocketFactory: (url) => {
+        const ws = new MockHaWebSocket(url);
+        authSockets.push(ws);
+        return ws;
+      },
     });
+    authSockets[0].serverOpen();
+    authSockets[0].serverSend({ type: 'auth_required' });
+    authSockets[0].serverSend({ type: 'auth_invalid', message: 'Invalid access token' });
+    const authResult = await authPromise;
     expect(authResult.ok).toBe(false);
     if (!authResult.ok) {
       expect(authResult.error.kind).toBe('auth');
-      expect(authResult.error.statusCode).toBe(401);
       expect(JSON.stringify(authResult.error)).not.toContain(secretToken);
+      expect('corsOriginSnippet' in authResult.error).toBe(false);
     }
 
-    const corsFetch = vi.fn(async () => {
-      throw new TypeError('Failed to fetch');
-    });
-    const corsResult = await fetchHaStates('http://ha.local:8123', secretToken, {
-      fetchImpl: corsFetch as unknown as typeof fetch,
-      pageOrigin: 'http://localhost:5173',
+    // network error before handshake completes
+    const netSockets: MockHaWebSocket[] = [];
+    const netPromise = connectHaWebSocketSession('http://ha.local:8123', secretToken, {
       pageProtocol: 'http:',
+      webSocketFactory: (url) => {
+        const ws = new MockHaWebSocket(url);
+        netSockets.push(ws);
+        return ws;
+      },
     });
-    expect(corsResult.ok).toBe(false);
-    if (!corsResult.ok) {
-      expect(corsResult.error.kind).toBe('cors_or_network');
-      expect(corsResult.error.corsOriginSnippet).toBe(
-        buildCorsYamlSnippet('http://localhost:5173')
-      );
-      expect(JSON.stringify(corsResult.error)).not.toContain(secretToken);
+    netSockets[0].serverError();
+    netSockets[0].serverDrop();
+    const netResult = await netPromise;
+    expect(netResult.ok).toBe(false);
+    if (!netResult.ok) {
+      expect(netResult.error.kind).toBe('network');
+      expect(JSON.stringify(netResult.error)).not.toContain(secretToken);
+      expect('corsOriginSnippet' in netResult.error).toBe(false);
     }
 
-    const mixedResult = await fetchHaStates('http://ha.local:8123', secretToken, {
-      fetchImpl: corsFetch as unknown as typeof fetch,
-      pageOrigin: 'https://editor.example.com',
+    // mixed_content on https:// editor with http:// HA URL (short-circuits before opening socket)
+    const factorySpy = vi.fn();
+    const mixedResult = await connectHaWebSocketSession('http://ha.local:8123', secretToken, {
       pageProtocol: 'https:',
+      webSocketFactory: factorySpy,
     });
+    expect(factorySpy).not.toHaveBeenCalled();
     expect(mixedResult.ok).toBe(false);
     if (!mixedResult.ok) {
       expect(mixedResult.error.kind).toBe('mixed_content');
-      expect(mixedResult.error.corsOriginSnippet).toContain('https://editor.example.com');
+      expect('corsOriginSnippet' in mixedResult.error).toBe(false);
     }
 
-    const badPayloadFetch = vi.fn(
-      async () => new Response(JSON.stringify({ message: 'not an array' }), { status: 200 })
-    );
-    const badPayloadResult = await fetchHaStates('http://ha.local:8123', secretToken, {
-      fetchImpl: badPayloadFetch as unknown as typeof fetch,
+    // invalid_payload when get_states returns non-array
+    const badSockets: MockHaWebSocket[] = [];
+    const badPromise = connectHaWebSocketSession('http://ha.local:8123', secretToken, {
+      webSocketFactory: (url) => {
+        const ws = new MockHaWebSocket(url);
+        badSockets.push(ws);
+        return ws;
+      },
     });
-    expect(badPayloadResult.ok).toBe(false);
-    if (!badPayloadResult.ok) {
-      expect(badPayloadResult.error.kind).toBe('invalid_payload');
+    badSockets[0].serverOpen();
+    badSockets[0].serverSend({ type: 'auth_required' });
+    badSockets[0].serverSend({ type: 'auth_ok' });
+    await flushMicrotasks();
+    for (const msg of badSockets[0].sentMessages) {
+      if (msg.type === 'get_states') {
+        badSockets[0].serverSend({
+          id: msg.id,
+          type: 'result',
+          success: true,
+          result: { not: 'an-array' },
+        });
+      } else if (typeof msg.id === 'number') {
+        badSockets[0].serverSend({ id: msg.id, type: 'result', success: true, result: [] });
+      }
     }
+    const badResult = await badPromise;
+    expect(badResult.ok).toBe(false);
+    if (!badResult.ok) {
+      expect(badResult.error.kind).toBe('invalid_payload');
+    }
+
+    // timeout
+    vi.useFakeTimers();
+    const timeoutPromise = connectHaWebSocketSession('http://ha.local:8123', secretToken, {
+      timeoutMs: 2000,
+      webSocketFactory: (url) => new MockHaWebSocket(url),
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    const timeoutResult = await timeoutPromise;
+    expect(timeoutResult.ok).toBe(false);
+    if (!timeoutResult.ok) {
+      expect(timeoutResult.error.kind).toBe('timeout');
+    }
+  });
+
+  it('batches live state_changed events, supports refresh, and auto-reconnects after mid-session drop', async () => {
+    vi.useFakeTimers();
+    const sockets: MockHaWebSocket[] = [];
+    const onEntitiesUpdated = vi.fn();
+    const onReconnectingChange = vi.fn();
+
+    const respondBootstrap = async (ws: MockHaWebSocket, brightness: number) => {
+      await flushMicrotasks();
+      for (const msg of ws.sentMessages) {
+        if (typeof msg.id !== 'number') continue;
+        if (msg.type === 'config/area_registry/list') {
+          ws.serverSend({
+            id: msg.id,
+            type: 'result',
+            success: true,
+            result: [{ area_id: 'patio', name: 'Patio' }],
+          });
+        } else if (msg.type === 'config/device_registry/list') {
+          ws.serverSend({ id: msg.id, type: 'result', success: true, result: [] });
+        } else if (msg.type === 'config/entity_registry/list_for_display') {
+          ws.serverSend({
+            id: msg.id,
+            type: 'result',
+            success: true,
+            result: {
+              entity_categories: {},
+              entities: [{ ei: 'light.patio', ai: 'patio' }],
+            },
+          });
+        } else if (msg.type === 'subscribe_events') {
+          ws.serverSend({ id: msg.id, type: 'result', success: true, result: null });
+        } else if (msg.type === 'get_states') {
+          ws.serverSend({
+            id: msg.id,
+            type: 'result',
+            success: true,
+            result: [
+              {
+                entity_id: 'light.patio',
+                state: 'on',
+                attributes: {
+                  friendly_name: 'Patio Spots',
+                  supported_color_modes: ['brightness'],
+                  brightness,
+                },
+              },
+              {
+                entity_id: 'switch.old_plug',
+                state: 'off',
+                attributes: { friendly_name: 'Old Plug' },
+              },
+            ],
+          });
+        }
+      }
+    };
+
+    const connectPromise = connectHaWebSocketSession('http://ha.local:8123', 'tok', {
+      webSocketFactory: (url) => {
+        const ws = new MockHaWebSocket(url);
+        sockets.push(ws);
+        return ws;
+      },
+      streamBatchMs: 50,
+      reconnectBaseDelayMs: 500,
+      heartbeatIntervalMs: 30_000,
+      onEntitiesUpdated,
+      onReconnectingChange,
+    });
+
+    const ws1 = sockets[0];
+    ws1.serverOpen();
+    ws1.serverSend({ type: 'auth_required' });
+    ws1.serverSend({ type: 'auth_ok' });
+    await respondBootstrap(ws1, 128);
+
+    const res = await connectPromise;
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // Stream two rapid state_changed events + unsupported domain (weather) + removal (null)
+    ws1.serverSend({
+      type: 'event',
+      event: {
+        event_type: 'state_changed',
+        data: {
+          entity_id: 'weather.home',
+          new_state: { entity_id: 'weather.home', state: 'sunny', attributes: {} },
+        },
+      },
+    });
+    ws1.serverSend({
+      type: 'event',
+      event: {
+        event_type: 'state_changed',
+        data: {
+          entity_id: 'light.patio',
+          new_state: {
+            entity_id: 'light.patio',
+            state: 'on',
+            attributes: {
+              friendly_name: 'Patio Spots',
+              supported_color_modes: ['brightness'],
+              brightness: 255,
+            },
+          },
+        },
+      },
+    });
+    ws1.serverSend({
+      type: 'event',
+      event: {
+        event_type: 'state_changed',
+        data: { entity_id: 'switch.old_plug', new_state: null },
+      },
+    });
+
+    // Batched: not flushed before 50ms
+    expect(onEntitiesUpdated).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(onEntitiesUpdated).toHaveBeenCalledTimes(1);
+    const updatedList = onEntitiesUpdated.mock.calls[0][0];
+    expect(updatedList).toHaveLength(1);
+    expect(updatedList[0].entityId).toBe('light.patio');
+    expect(updatedList[0].areaName).toBe('Patio');
+    expect(updatedList[0].attributes.brightnessPercent).toBe(100);
+
+    // Unexpected mid-session drop triggers reconnecting + backoff reconnect
+    ws1.serverDrop();
+    expect(onReconnectingChange).toHaveBeenCalledWith(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sockets).toHaveLength(2);
+
+    const ws2 = sockets[1];
+    ws2.serverOpen();
+    ws2.serverSend({ type: 'auth_required' });
+    ws2.serverSend({ type: 'auth_ok' });
+    await respondBootstrap(ws2, 51);
+    await flushMicrotasks();
+
+    expect(onReconnectingChange).toHaveBeenLastCalledWith(false);
+    expect(onEntitiesUpdated).toHaveBeenCalledTimes(2);
+    const reconnectedPatio = onEntitiesUpdated.mock.calls[1][0].find(
+      (e: { entityId: string }) => e.entityId === 'light.patio'
+    );
+    expect(reconnectedPatio?.attributes.brightnessPercent).toBe(20);
+
+    // Explicit session.refresh() over active socket
+    const refreshPromise = res.session.refresh();
+    await respondBootstrap(ws2, 102);
+    const refreshResult = await refreshPromise;
+    expect(refreshResult.ok).toBe(true);
+    if (refreshResult.ok) {
+      const refreshedPatio = refreshResult.entities.find((e) => e.entityId === 'light.patio');
+      expect(refreshedPatio?.attributes.brightnessPercent).toBe(40);
+    }
+
+    res.session.close();
   });
 
   it('extracts valid last_changed, last_updated, and last_reported ISO timestamps and ignores malformed ones', () => {
@@ -566,6 +1032,8 @@ describe('haClient normalization & REST fetching', () => {
       {
         entity_id: 'light.churrasqueira_dimmer',
         state: 'on',
+        area_id: 'patio',
+        area_name: 'Patio',
         attributes: {
           friendly_name: 'Churrasqueira Dimmer',
           supported_color_modes: ['brightness'],
@@ -594,6 +1062,8 @@ describe('haClient normalization & REST fetching', () => {
       expect(directResult.totalRawStates).toBe(3);
       expect(directResult.entities).toHaveLength(2);
       expect(directResult.entities[0].friendlyName).toBe('Churrasqueira Dimmer');
+      expect(directResult.entities[0].areaId).toBe('patio');
+      expect(directResult.entities[0].areaName).toBe('Patio');
       expect(directResult.entities[1].attributes.currentPosition).toBe(55);
     }
 

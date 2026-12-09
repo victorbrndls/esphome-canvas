@@ -1,25 +1,29 @@
 import { hasMdiEntry, normalizeMdiIconId } from '../data/mdiIcons';
 import {
   HA_ENTITY_DOMAINS,
+  HaArea,
   HaCatalogEntity,
   HaEntityDomain,
 } from '../data/mockEntities';
-import { validateHaBaseUrl } from '../storage/haCredentialsStorage';
+import { toHaWebSocketUrl, validateHaBaseUrl } from '../storage/haCredentialsStorage';
 import { isDimmableLight } from '../utils/tileCatalog';
 
 export const HA_COVER_SUPPORT_SET_POSITION = 4;
 export const HA_LIGHT_LEGACY_SUPPORT_BRIGHTNESS = 1;
 
-const DEFAULT_FETCH_TIMEOUT_MS = 12000;
+const DEFAULT_CONNECT_TIMEOUT_MS = 12_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+const DEFAULT_RECONNECT_BASE_DELAY_MS = 1_000;
+const DEFAULT_RECONNECT_MAX_DELAY_MS = 15_000;
+const DEFAULT_STREAM_BATCH_MS = 50;
 
 export type HaErrorKind =
   | 'invalid_url'
   | 'missing_token'
   | 'auth'
-  | 'cors_or_network'
+  | 'network'
   | 'mixed_content'
   | 'timeout'
-  | 'http_error'
   | 'invalid_payload';
 
 export interface HaConnectionError {
@@ -27,7 +31,6 @@ export interface HaConnectionError {
   title: string;
   detail: string;
   statusCode?: number;
-  corsOriginSnippet?: string;
 }
 
 export type FetchHaStatesResult =
@@ -35,6 +38,7 @@ export type FetchHaStatesResult =
       ok: true;
       url: string;
       entities: HaCatalogEntity[];
+      areas: HaArea[];
       totalRawStates: number;
     }
   | {
@@ -42,12 +46,55 @@ export type FetchHaStatesResult =
       error: HaConnectionError;
     };
 
-export interface FetchHaStatesOptions {
-  fetchImpl?: typeof fetch;
+export interface HaWebSocketSession {
+  refresh: () => Promise<FetchHaStatesResult>;
+  close: () => void;
+}
+
+export type ConnectHaWebSocketResult =
+  | {
+      ok: true;
+      url: string;
+      entities: HaCatalogEntity[];
+      areas: HaArea[];
+      totalRawStates: number;
+      session: HaWebSocketSession;
+    }
+  | {
+      ok: false;
+      error: HaConnectionError;
+    };
+
+export interface HaWebSocketLike {
+  readonly readyState: number;
+  send: (data: string) => void;
+  close: (code?: number, reason?: string) => void;
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  onclose: ((event: { code?: number; reason?: string }) => void) | null;
+  addEventListener?: (type: string, listener: (event: any) => void) => void;
+  removeEventListener?: (type: string, listener: (event: any) => void) => void;
+}
+
+export interface ConnectHaWebSocketOptions {
+  webSocketFactory?: (wsUrl: string) => HaWebSocketLike;
   timeoutMs?: number;
   signal?: AbortSignal;
-  pageOrigin?: string;
   pageProtocol?: string;
+  heartbeatIntervalMs?: number;
+  reconnectBaseDelayMs?: number;
+  reconnectMaxDelayMs?: number;
+  streamBatchMs?: number;
+  onEntitiesUpdated?: (entities: HaCatalogEntity[], areas: HaArea[]) => void;
+  onReconnectingChange?: (isReconnecting: boolean) => void;
+  onFatalError?: (error: HaConnectionError) => void;
+}
+
+export interface HaEntityRegistryMeta {
+  areaId?: string;
+  areaName?: string;
+  isDiagnostic?: boolean;
 }
 
 const SUPPORTED_DOMAIN_SET = new Set<string>(HA_ENTITY_DOMAINS);
@@ -67,17 +114,6 @@ function normalizeIsoTimestamp(value: unknown): string | undefined {
   return trimmed;
 }
 
-function resolveBrowserOrigin(explicitOrigin?: string): string {
-  const candidate =
-    explicitOrigin ??
-    (typeof window !== 'undefined' && window.location ? window.location.origin : undefined);
-
-  if (!candidate || candidate === 'null') {
-    return 'http://localhost:5173';
-  }
-  return candidate;
-}
-
 function resolveBrowserProtocol(explicitProtocol?: string): string | undefined {
   if (explicitProtocol) {
     return explicitProtocol;
@@ -88,17 +124,14 @@ function resolveBrowserProtocol(explicitProtocol?: string): string | undefined {
   return undefined;
 }
 
-export function buildCorsYamlSnippet(origin?: string): string {
-  const resolvedOrigin = resolveBrowserOrigin(origin);
-  return `http:\n  cors_allowed_origins:\n    - ${resolvedOrigin}`;
-}
-
 export const HA_STATES_JINJA_TEMPLATE = `{%- set ns = namespace(items=[]) -%}
 {%- for d in ['light','switch','input_boolean','cover','sensor','binary_sensor','button','automation','scene','script'] -%}
 {%- for s in states[d] -%}
 {%- set ns.items = ns.items + [{
   'entity_id': s.entity_id,
   'state': s.state,
+  'area_id': area_id(s.entity_id),
+  'area_name': area_name(s.entity_id),
   'last_changed': s.last_changed.isoformat(),
   'last_updated': s.last_updated.isoformat(),
   'attributes': {
@@ -162,14 +195,14 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
       return {
         ok: false,
         error:
-          'That is the template, not its output. Paste it into Home Assistant → Developer Tools → Template first, then copy the JSON result.',
+          'It looks like you pasted the Jinja2 template itself. Paste it into Home Assistant → Developer Tools → Template first, then copy the rendered JSON array on the right.',
       };
     }
 
     return {
       ok: false,
       error:
-        'Invalid JSON. Paste the full array starting with [ and ending with ].',
+        'Invalid JSON. Copy the full JSON array (starting with [ and ending with ]) from Home Assistant.',
     };
   }
 
@@ -185,7 +218,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'Expected a JSON array of entity states from Developer Tools → Template or /api/states.',
+        'Expected a JSON array of Home Assistant entity states (from Developer Tools → Template or /api/states).',
     };
   }
 
@@ -194,7 +227,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'Expected a JSON array of entity states from Developer Tools → Template or /api/states.',
+        'Expected a JSON array of Home Assistant entity states (from Developer Tools → Template or /api/states).',
     };
   }
 
@@ -202,7 +235,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'No supported entities found. Supported domains: light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, script.',
+        'No supported entities found in this JSON snapshot. Supported domains: light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.',
     };
   }
 
@@ -401,7 +434,144 @@ function inferDefaultIcon(
   }
 }
 
-export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
+export function normalizeHaAreas(raw: unknown): HaArea[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  const deduped = new Map<string, HaArea>();
+  for (const item of raw) {
+    if (!isPlainRecord(item) || typeof item.area_id !== 'string') {
+      continue;
+    }
+    const areaId = item.area_id.trim();
+    if (!areaId) {
+      continue;
+    }
+    const name =
+      typeof item.name === 'string' && item.name.trim()
+        ? item.name.trim()
+        : humanizeObjectId(areaId);
+    const rawIcon = typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : undefined;
+    const icon = rawIcon && hasMdiEntry(rawIcon) ? normalizeMdiIconId(rawIcon) : undefined;
+    deduped.set(areaId, {
+      areaId,
+      name,
+      ...(icon ? { icon } : {}),
+    });
+  }
+
+  return Array.from(deduped.values()).sort(
+    (a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
+      a.areaId.localeCompare(b.areaId)
+  );
+}
+
+export function buildHaRegistryLookup(
+  areasPayload: unknown,
+  devicesPayload: unknown,
+  entitiesPayload: unknown
+): { areas: HaArea[]; entityRegistry: Map<string, HaEntityRegistryMeta> } {
+  const areas = normalizeHaAreas(areasPayload);
+  const areasById = new Map<string, HaArea>(areas.map((area) => [area.areaId, area]));
+
+  const deviceAreaById = new Map<string, string>();
+  if (Array.isArray(devicesPayload)) {
+    for (const rawDevice of devicesPayload) {
+      if (!isPlainRecord(rawDevice) || typeof rawDevice.id !== 'string') {
+        continue;
+      }
+      const deviceId = rawDevice.id.trim();
+      const areaId =
+        typeof rawDevice.area_id === 'string' && rawDevice.area_id.trim()
+          ? rawDevice.area_id.trim()
+          : undefined;
+      if (deviceId && areaId) {
+        deviceAreaById.set(deviceId, areaId);
+      }
+    }
+  }
+
+  const entityRegistry = new Map<string, HaEntityRegistryMeta>();
+
+  const registerEntity = (
+    rawEntityId: unknown,
+    rawDeviceId: unknown,
+    rawAreaId: unknown,
+    categoryValue: unknown,
+    hiddenBy: unknown
+  ) => {
+    if (typeof rawEntityId !== 'string') {
+      return;
+    }
+    const entityId = rawEntityId.trim();
+    if (!entityId) {
+      return;
+    }
+
+    const entityAreaId =
+      typeof rawAreaId === 'string' && rawAreaId.trim() ? rawAreaId.trim() : undefined;
+    const deviceId =
+      typeof rawDeviceId === 'string' && rawDeviceId.trim() ? rawDeviceId.trim() : undefined;
+    const resolvedAreaId = entityAreaId ?? (deviceId ? deviceAreaById.get(deviceId) : undefined);
+    const resolvedAreaName = resolvedAreaId
+      ? (areasById.get(resolvedAreaId)?.name ?? humanizeObjectId(resolvedAreaId))
+      : undefined;
+
+    const normalizedCategory =
+      typeof categoryValue === 'string' ? categoryValue.trim().toLowerCase() : '';
+    const isHidden =
+      hiddenBy === true || (typeof hiddenBy === 'string' && hiddenBy.trim().length > 0);
+    const isDiagnostic =
+      normalizedCategory === 'config' || normalizedCategory === 'diagnostic' || isHidden;
+
+    if (resolvedAreaId || isDiagnostic) {
+      entityRegistry.set(entityId, {
+        ...(resolvedAreaId ? { areaId: resolvedAreaId } : {}),
+        ...(resolvedAreaName ? { areaName: resolvedAreaName } : {}),
+        ...(isDiagnostic ? { isDiagnostic: true } : {}),
+      });
+    }
+  };
+
+  if (isPlainRecord(entitiesPayload) && Array.isArray(entitiesPayload.entities)) {
+    const categories = isPlainRecord(entitiesPayload.entity_categories)
+      ? entitiesPayload.entity_categories
+      : {};
+    for (const entry of entitiesPayload.entities) {
+      if (!isPlainRecord(entry)) {
+        continue;
+      }
+      const rawEc = entry.ec;
+      const categoryValue =
+        rawEc !== undefined && rawEc !== null
+          ? (categories[String(rawEc)] ?? rawEc)
+          : undefined;
+      registerEntity(entry.ei, entry.di, entry.ai, categoryValue, entry.hb);
+    }
+  } else if (Array.isArray(entitiesPayload)) {
+    for (const entry of entitiesPayload) {
+      if (!isPlainRecord(entry)) {
+        continue;
+      }
+      registerEntity(
+        entry.entity_id,
+        entry.device_id,
+        entry.area_id,
+        entry.entity_category,
+        entry.hidden_by
+      );
+    }
+  }
+
+  return { areas, entityRegistry };
+}
+
+export function normalizeHaState(
+  raw: unknown,
+  entityRegistry?: ReadonlyMap<string, HaEntityRegistryMeta>
+): HaCatalogEntity | null {
   if (!isPlainRecord(raw)) {
     return null;
   }
@@ -437,11 +607,13 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
       ? attrs.device_class.trim().toLowerCase()
       : undefined;
 
+  const registryMeta = entityRegistry?.get(entityId);
+
   const normalizedAttrs: HaCatalogEntity['attributes'] = {};
   if (deviceClass) {
     normalizedAttrs.deviceClass = deviceClass;
   }
-  if (isDiagnosticEntity(domain, objectId, state, attrs, deviceClass)) {
+  if (isDiagnosticEntity(domain, objectId, state, attrs, deviceClass) || registryMeta?.isDiagnostic) {
     normalizedAttrs.isDiagnostic = true;
   }
 
@@ -515,6 +687,15 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
       normalizedAttrs.unitOfMeasurement
     );
 
+  const inlineAreaId =
+    typeof raw.area_id === 'string' && raw.area_id.trim() ? raw.area_id.trim() : undefined;
+  const inlineAreaName =
+    typeof raw.area_name === 'string' && raw.area_name.trim() ? raw.area_name.trim() : undefined;
+
+  const areaId = registryMeta?.areaId ?? inlineAreaId;
+  const areaName =
+    registryMeta?.areaName ?? inlineAreaName ?? (areaId ? humanizeObjectId(areaId) : undefined);
+
   const lastChanged = normalizeIsoTimestamp(raw.last_changed);
   const lastUpdated = normalizeIsoTimestamp(raw.last_updated);
   const lastReported = normalizeIsoTimestamp(raw.last_reported);
@@ -525,6 +706,8 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
     friendlyName,
     icon,
     state,
+    ...(areaId ? { areaId } : {}),
+    ...(areaName ? { areaName } : {}),
     ...(lastChanged ? { lastChanged } : {}),
     ...(lastUpdated ? { lastUpdated } : {}),
     ...(lastReported ? { lastReported } : {}),
@@ -532,8 +715,17 @@ export function normalizeHaState(raw: unknown): HaCatalogEntity | null {
   };
 }
 
+export function sortHaEntities(entities: Iterable<HaCatalogEntity>): HaCatalogEntity[] {
+  return Array.from(entities).sort(
+    (a, b) =>
+      a.friendlyName.localeCompare(b.friendlyName, undefined, { sensitivity: 'base' }) ||
+      a.entityId.localeCompare(b.entityId)
+  );
+}
+
 export function normalizeHaStatesPayload(
-  payload: unknown
+  payload: unknown,
+  entityRegistry?: ReadonlyMap<string, HaEntityRegistryMeta>
 ): { entities: HaCatalogEntity[]; totalRawStates: number } | null {
   if (!Array.isArray(payload)) {
     return null;
@@ -541,29 +733,105 @@ export function normalizeHaStatesPayload(
 
   const deduped = new Map<string, HaCatalogEntity>();
   for (const item of payload) {
-    const normalized = normalizeHaState(item);
+    const normalized = normalizeHaState(item, entityRegistry);
     if (normalized) {
       deduped.set(normalized.entityId, normalized);
     }
   }
 
-  const entities = Array.from(deduped.values()).sort(
-    (a, b) =>
-      a.friendlyName.localeCompare(b.friendlyName, undefined, { sensitivity: 'base' }) ||
-      a.entityId.localeCompare(b.entityId)
-  );
-
   return {
-    entities,
+    entities: sortHaEntities(deduped.values()),
     totalRawStates: payload.length,
   };
 }
 
-export async function fetchHaStates(
+function defaultWebSocketFactory(wsUrl: string): HaWebSocketLike {
+  if (typeof globalThis.WebSocket !== 'function') {
+    throw new Error('WebSocket is not available in this browser environment.');
+  }
+  return new globalThis.WebSocket(wsUrl) as unknown as HaWebSocketLike;
+}
+
+function attachSocketHandlers(
+  socket: HaWebSocketLike,
+  handlers: {
+    onOpen: () => void;
+    onMessage: (data: unknown) => void;
+    onError: () => void;
+    onClose: () => void;
+  }
+): () => void {
+  if (
+    typeof socket.addEventListener === 'function' &&
+    typeof socket.removeEventListener === 'function'
+  ) {
+    const handleMessage = (event: { data?: unknown }) => handlers.onMessage(event?.data);
+    socket.addEventListener('open', handlers.onOpen);
+    socket.addEventListener('message', handleMessage);
+    socket.addEventListener('error', handlers.onError);
+    socket.addEventListener('close', handlers.onClose);
+    return () => {
+      socket.removeEventListener?.('open', handlers.onOpen);
+      socket.removeEventListener?.('message', handleMessage);
+      socket.removeEventListener?.('error', handlers.onError);
+      socket.removeEventListener?.('close', handlers.onClose);
+    };
+  }
+
+  socket.onopen = () => handlers.onOpen();
+  socket.onmessage = (event) => handlers.onMessage(event?.data);
+  socket.onerror = () => handlers.onError();
+  socket.onclose = () => handlers.onClose();
+  return () => {
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onerror = null;
+    socket.onclose = null;
+  };
+}
+
+class HaWsCommandError extends Error {
+  readonly code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function buildAuthError(detail?: string): HaConnectionError {
+  return {
+    kind: 'auth',
+    title: 'Authentication failed',
+    detail:
+      detail ||
+      'Home Assistant rejected the access token. Create or copy a valid Long-Lived Access Token from Profile → Security → Long-lived access tokens.',
+  };
+}
+
+function buildNetworkError(): HaConnectionError {
+  return {
+    kind: 'network',
+    title: 'Could not connect to Home Assistant WebSocket',
+    detail:
+      'The browser could not connect to /api/websocket. Confirm the Home Assistant URL is online and reachable from this device, or use Entity Snapshot.',
+  };
+}
+
+function buildTimeoutError(cancelled = false): HaConnectionError {
+  return {
+    kind: 'timeout',
+    title: cancelled ? 'Connection cancelled' : 'Connection timed out',
+    detail: cancelled
+      ? 'The connection to Home Assistant was cancelled before completing.'
+      : 'Home Assistant did not respond over /api/websocket in time. Confirm the instance is online and reachable from this browser.',
+  };
+}
+
+export async function connectHaWebSocketSession(
   rawUrl: string,
   rawToken: string,
-  options: FetchHaStatesOptions = {}
-): Promise<FetchHaStatesResult> {
+  options: ConnectHaWebSocketOptions = {}
+): Promise<ConnectHaWebSocketResult> {
   const urlValidation = validateHaBaseUrl(rawUrl);
   if (!urlValidation.ok) {
     return {
@@ -584,163 +852,596 @@ export async function fetchHaStates(
         kind: 'missing_token',
         title: 'Access token required',
         detail:
-          'Paste a token from Profile → Security → Long-lived access tokens.',
+          'Enter a Home Assistant Long-Lived Access Token from Profile → Security → Long-lived access tokens.',
       },
     };
   }
 
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const normalizedUrl = urlValidation.url;
-  const endpoint = `${normalizedUrl}/api/states`;
-
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const onExternalAbort = () => {
-    controller.abort();
-  };
-
-  if (options.signal) {
-    if (options.signal.aborted) {
-      controller.abort();
-    } else {
-      options.signal.addEventListener('abort', onExternalAbort, { once: true });
-    }
-  }
-
-  const timeoutHandle =
-    timeoutMs > 0
-      ? setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, timeoutMs)
-      : undefined;
-
-  try {
-    const response = await fetchImpl(endpoint, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${trimmedToken}`,
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        ok: false,
-        error: {
-          kind: 'auth',
-          statusCode: response.status,
-          title: `Authentication failed (HTTP ${response.status})`,
-          detail:
-            'Home Assistant rejected this token. Check that it was not revoked, or create a new one.',
-        },
-      };
-    }
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: {
-          kind: 'http_error',
-          statusCode: response.status,
-          title: `Home Assistant returned HTTP ${response.status}`,
-          detail: `Check that the URL points to Home Assistant (HTTP ${response.status}).`,
-        },
-      };
-    }
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      return {
-        ok: false,
-        error: {
-          kind: 'invalid_payload',
-          title: 'Unexpected response from Home Assistant',
-          detail:
-            'Received a non-JSON response. Check that the URL points directly to Home Assistant, not a login proxy.',
-        },
-      };
-    }
-
-    const normalized = normalizeHaStatesPayload(payload);
-    if (!normalized) {
-      return {
-        ok: false,
-        error: {
-          kind: 'invalid_payload',
-          title: 'Unexpected response format',
-          detail: 'Home Assistant did not return an entity list.',
-        },
-      };
-    }
-
-    return {
-      ok: true,
-      url: normalizedUrl,
-      entities: normalized.entities,
-      totalRawStates: normalized.totalRawStates,
-    };
-  } catch (err) {
-    if (timedOut) {
-      return {
-        ok: false,
-        error: {
-          kind: 'timeout',
-          title: 'Connection timed out',
-          detail:
-            'Home Assistant did not respond. Check that it is online and reachable.',
-        },
-      };
-    }
-
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return {
-        ok: false,
-        error: {
-          kind: 'timeout',
-          title: 'Connection cancelled',
-          detail: 'Request cancelled.',
-        },
-      };
-    }
-
-    const pageProtocol = resolveBrowserProtocol(options.pageProtocol);
-    const corsSnippet = buildCorsYamlSnippet(options.pageOrigin);
-
-    if (pageProtocol === 'https:' && normalizedUrl.startsWith('http://')) {
-      return {
-        ok: false,
-        error: {
-          kind: 'mixed_content',
-          title: 'Blocked by HTTPS security',
-          detail:
-            'HTTPS pages cannot connect to an http:// URL. Use an https:// Home Assistant URL, open the editor over HTTP, or use Entity Snapshot.',
-          corsOriginSnippet: corsSnippet,
-        },
-      };
-    }
-
+  const pageProtocol = resolveBrowserProtocol(options.pageProtocol);
+  if (pageProtocol === 'https:' && normalizedUrl.startsWith('http://')) {
     return {
       ok: false,
       error: {
-        kind: 'cors_or_network',
-        title: 'Could not reach Home Assistant',
+        kind: 'mixed_content',
+        title: 'Blocked by HTTPS mixed-content policy',
         detail:
-          'Check that Home Assistant is online, add this origin to configuration.yaml, and restart.',
-        corsOriginSnippet: corsSnippet,
+          'This editor is running over HTTPS, so browsers block ws:// WebSocket connections to an http:// Home Assistant URL. Use an https:// Home Assistant URL (Nabu Casa, Cloudflare Tunnel, or a reverse proxy) or import an Entity Snapshot.',
       },
     };
-  } finally {
-    if (timeoutHandle !== undefined) {
-      clearTimeout(timeoutHandle);
-    }
-    if (options.signal) {
-      options.signal.removeEventListener('abort', onExternalAbort);
-    }
   }
+
+  if (options.signal?.aborted) {
+    return { ok: false, error: buildTimeoutError(true) };
+  }
+
+  const wsUrl = toHaWebSocketUrl(normalizedUrl);
+  const webSocketFactory = options.webSocketFactory ?? defaultWebSocketFactory;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
+  const reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? DEFAULT_RECONNECT_BASE_DELAY_MS;
+  const reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? DEFAULT_RECONNECT_MAX_DELAY_MS;
+  const streamBatchMs = options.streamBatchMs ?? DEFAULT_STREAM_BATCH_MS;
+
+  let sessionClosed = false;
+  let initialEstablished = false;
+  let activeSocket: HaWebSocketLike | null = null;
+  let activeAuthenticated = false;
+  let detachActiveHandlers: (() => void) | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let streamFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempt = 0;
+  let nextMessageId = 1;
+
+  let currentAreas: HaArea[] = [];
+  let currentRegistry = new Map<string, HaEntityRegistryMeta>();
+  let currentEntitiesMap = new Map<string, HaCatalogEntity>();
+  const pendingStateUpdates = new Map<string, unknown | null>();
+
+  interface PendingCommand {
+    resolve: (result: unknown) => void;
+    reject: (err: Error) => void;
+    timer?: ReturnType<typeof setTimeout>;
+  }
+  const pendingCommands = new Map<number, PendingCommand>();
+
+  const clearHeartbeat = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  const clearStreamTimer = () => {
+    if (streamFlushTimer !== null) {
+      clearTimeout(streamFlushTimer);
+      streamFlushTimer = null;
+    }
+  };
+
+  const rejectAllPendingCommands = (reason: string) => {
+    for (const [id, pending] of pendingCommands.entries()) {
+      if (pending.timer !== undefined) {
+        clearTimeout(pending.timer);
+      }
+      pendingCommands.delete(id);
+      pending.reject(new Error(reason));
+    }
+  };
+
+  const flushPendingStateUpdates = () => {
+    clearStreamTimer();
+    if (pendingStateUpdates.size === 0 || sessionClosed) {
+      pendingStateUpdates.clear();
+      return;
+    }
+
+    let changed = false;
+    for (const [entityId, rawState] of pendingStateUpdates.entries()) {
+      if (rawState === null) {
+        if (currentEntitiesMap.delete(entityId)) {
+          changed = true;
+        }
+        continue;
+      }
+
+      const normalized = normalizeHaState(rawState, currentRegistry);
+      if (normalized) {
+        currentEntitiesMap.set(normalized.entityId, normalized);
+        changed = true;
+      }
+    }
+    pendingStateUpdates.clear();
+
+    if (changed && !sessionClosed) {
+      options.onEntitiesUpdated?.(sortHaEntities(currentEntitiesMap.values()), currentAreas);
+    }
+  };
+
+  const queueStateChange = (data: unknown) => {
+    if (!isPlainRecord(data) || typeof data.entity_id !== 'string') {
+      return;
+    }
+    const entityId = data.entity_id.trim();
+    const dotIndex = entityId.indexOf('.');
+    if (dotIndex <= 0) {
+      return;
+    }
+    const domain = entityId.slice(0, dotIndex).toLowerCase();
+    if (!SUPPORTED_DOMAIN_SET.has(domain)) {
+      return;
+    }
+
+    if (data.new_state === null) {
+      pendingStateUpdates.set(entityId, null);
+    } else if (isPlainRecord(data.new_state)) {
+      pendingStateUpdates.set(entityId, data.new_state);
+    } else {
+      return;
+    }
+
+    if (streamBatchMs <= 0) {
+      flushPendingStateUpdates();
+      return;
+    }
+
+    if (streamFlushTimer === null) {
+      streamFlushTimer = setTimeout(flushPendingStateUpdates, streamBatchMs);
+    }
+  };
+
+  const sendCommand = (
+    socket: HaWebSocketLike,
+    payload: Record<string, unknown>
+  ): Promise<unknown> => {
+    const id = nextMessageId++;
+    return new Promise((resolve, reject) => {
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              pendingCommands.delete(id);
+              reject(new HaWsCommandError('Home Assistant command timed out', 'timeout'));
+            }, timeoutMs)
+          : undefined;
+
+      pendingCommands.set(id, { resolve, reject, timer });
+
+      try {
+        socket.send(JSON.stringify({ id, ...payload }));
+      } catch (err) {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+        pendingCommands.delete(id);
+        reject(err instanceof Error ? err : new Error('Failed to send WebSocket message'));
+      }
+    });
+  };
+
+  const safeRegistryCommand = async (
+    socket: HaWebSocketLike,
+    type: string
+  ): Promise<unknown> => {
+    try {
+      return await sendCommand(socket, { type });
+    } catch {
+      return [];
+    }
+  };
+
+  const fetchEntityRegistry = async (socket: HaWebSocketLike): Promise<unknown> => {
+    try {
+      return await sendCommand(socket, { type: 'config/entity_registry/list_for_display' });
+    } catch (err) {
+      if (err instanceof HaWsCommandError && err.code === 'unknown_command') {
+        return safeRegistryCommand(socket, 'config/entity_registry/list');
+      }
+      return [];
+    }
+  };
+
+  const runBootstrap = async (
+    socket: HaWebSocketLike,
+    subscribeEvents: boolean
+  ): Promise<{ entities: HaCatalogEntity[]; areas: HaArea[]; totalRawStates: number }> => {
+    const statesPromise = sendCommand(socket, { type: 'get_states' });
+    const areasPromise = safeRegistryCommand(socket, 'config/area_registry/list');
+    const devicesPromise = safeRegistryCommand(socket, 'config/device_registry/list');
+    const entitiesRegistryPromise = fetchEntityRegistry(socket);
+
+    const [statesPayload, areasPayload, devicesPayload, entityRegistryPayload] =
+      await Promise.all([
+        statesPromise,
+        areasPromise,
+        devicesPromise,
+        entitiesRegistryPromise,
+        subscribeEvents
+          ? sendCommand(socket, { type: 'subscribe_events', event_type: 'state_changed' }).catch(
+              () => null
+            )
+          : Promise.resolve(null),
+      ]);
+
+    const { areas, entityRegistry } = buildHaRegistryLookup(
+      areasPayload,
+      devicesPayload,
+      entityRegistryPayload
+    );
+
+    const normalized = normalizeHaStatesPayload(statesPayload, entityRegistry);
+    if (!normalized) {
+      throw new HaWsCommandError(
+        'Expected an array of entity states from get_states.',
+        'invalid_payload'
+      );
+    }
+
+    currentAreas = areas;
+    currentRegistry = entityRegistry;
+    currentEntitiesMap = new Map(normalized.entities.map((e) => [e.entityId, e]));
+    pendingStateUpdates.clear();
+    clearStreamTimer();
+
+    return {
+      entities: normalized.entities,
+      areas,
+      totalRawStates: normalized.totalRawStates,
+    };
+  };
+
+  const closeActiveSocket = () => {
+    clearHeartbeat();
+    activeAuthenticated = false;
+    rejectAllPendingCommands('Socket closed');
+    if (detachActiveHandlers) {
+      detachActiveHandlers();
+      detachActiveHandlers = null;
+    }
+    if (activeSocket) {
+      try {
+        activeSocket.close();
+      } catch {
+        // Ignore close errors
+      }
+      activeSocket = null;
+    }
+  };
+
+  let inFlightConnect: Promise<ConnectHaWebSocketResult> | null = null;
+
+  const openAndBootstrap = (attemptSignal?: AbortSignal): Promise<ConnectHaWebSocketResult> => {
+    if (inFlightConnect) {
+      return inFlightConnect;
+    }
+
+    const promise = new Promise<ConnectHaWebSocketResult>((resolve) => {
+      let settled = false;
+      let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+      let timedOut = false;
+      let cancelled = false;
+      let socket: HaWebSocketLike;
+
+      const finish = (result: ConnectHaWebSocketResult) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (handshakeTimer !== null) {
+          clearTimeout(handshakeTimer);
+          handshakeTimer = null;
+        }
+        if (attemptSignal) {
+          attemptSignal.removeEventListener('abort', handleAbort);
+        }
+        inFlightConnect = null;
+        resolve(result);
+      };
+
+      const handleAbort = () => {
+        cancelled = true;
+        closeActiveSocket();
+        finish({ ok: false, error: buildTimeoutError(true) });
+      };
+
+      if (attemptSignal) {
+        if (attemptSignal.aborted) {
+          finish({ ok: false, error: buildTimeoutError(true) });
+          return;
+        }
+        attemptSignal.addEventListener('abort', handleAbort, { once: true });
+      }
+
+      if (timeoutMs > 0) {
+        handshakeTimer = setTimeout(() => {
+          timedOut = true;
+          closeActiveSocket();
+          finish({ ok: false, error: buildTimeoutError(false) });
+        }, timeoutMs);
+      }
+
+      try {
+        socket = webSocketFactory(wsUrl);
+      } catch {
+        finish({ ok: false, error: buildNetworkError() });
+        return;
+      }
+
+      activeSocket = socket;
+      activeAuthenticated = false;
+
+      const startHeartbeat = (targetSocket: HaWebSocketLike) => {
+        clearHeartbeat();
+        if (heartbeatIntervalMs <= 0) {
+          return;
+        }
+        heartbeatTimer = setInterval(() => {
+          if (sessionClosed || activeSocket !== targetSocket || !activeAuthenticated) {
+            return;
+          }
+          void sendCommand(targetSocket, { type: 'ping' }).catch(() => {
+            // Ignore ping errors; socket close handler drives reconnect
+          });
+        }, heartbeatIntervalMs);
+      };
+
+      const scheduleReconnect = () => {
+        if (sessionClosed || !initialEstablished || reconnectTimer !== null) {
+          return;
+        }
+        options.onReconnectingChange?.(true);
+        const delay = Math.min(
+          reconnectMaxDelayMs,
+          reconnectBaseDelayMs * Math.pow(2, reconnectAttempt)
+        );
+        reconnectAttempt += 1;
+        reconnectTimer = setTimeout(async () => {
+          reconnectTimer = null;
+          if (sessionClosed) {
+            return;
+          }
+          const res = await openAndBootstrap();
+          if (sessionClosed) {
+            return;
+          }
+          if (res.ok) {
+            reconnectAttempt = 0;
+            options.onReconnectingChange?.(false);
+            options.onEntitiesUpdated?.(res.entities, res.areas);
+          } else if (res.error.kind === 'auth') {
+            options.onReconnectingChange?.(false);
+            session.close();
+            options.onFatalError?.(res.error);
+          } else {
+            scheduleReconnect();
+          }
+        }, delay);
+      };
+
+      detachActiveHandlers = attachSocketHandlers(socket, {
+        onOpen: () => {
+          // Wait for Home Assistant's auth_required frame
+        },
+        onMessage: (rawData) => {
+          if (typeof rawData !== 'string') {
+            return;
+          }
+          let msg: unknown;
+          try {
+            msg = JSON.parse(rawData);
+          } catch {
+            return;
+          }
+          if (!isPlainRecord(msg) || typeof msg.type !== 'string') {
+            return;
+          }
+
+          if (msg.type === 'auth_required') {
+            try {
+              socket.send(
+                JSON.stringify({
+                  type: 'auth',
+                  access_token: trimmedToken,
+                })
+              );
+            } catch {
+              closeActiveSocket();
+              finish({ ok: false, error: buildNetworkError() });
+            }
+            return;
+          }
+
+          if (msg.type === 'auth_invalid') {
+            const detail =
+              typeof msg.message === 'string' && msg.message.trim()
+                ? msg.message.trim()
+                : undefined;
+            closeActiveSocket();
+            finish({ ok: false, error: buildAuthError(detail) });
+            return;
+          }
+
+          if (msg.type === 'auth_ok') {
+            activeAuthenticated = true;
+            void runBootstrap(socket, true)
+              .then((boot) => {
+                if (sessionClosed || activeSocket !== socket) {
+                  finish({ ok: false, error: buildTimeoutError(true) });
+                  return;
+                }
+                initialEstablished = true;
+                startHeartbeat(socket);
+                finish({
+                  ok: true,
+                  url: normalizedUrl,
+                  entities: boot.entities,
+                  areas: boot.areas,
+                  totalRawStates: boot.totalRawStates,
+                  session,
+                });
+              })
+              .catch((err) => {
+                closeActiveSocket();
+                if (err instanceof HaWsCommandError && err.code === 'invalid_payload') {
+                  finish({
+                    ok: false,
+                    error: {
+                      kind: 'invalid_payload',
+                      title: 'Unexpected Home Assistant response',
+                      detail: err.message,
+                    },
+                  });
+                } else if (err instanceof HaWsCommandError && err.code === 'timeout') {
+                  finish({ ok: false, error: buildTimeoutError(false) });
+                } else {
+                  finish({ ok: false, error: buildNetworkError() });
+                }
+              });
+            return;
+          }
+
+          if (msg.type === 'result' && typeof msg.id === 'number') {
+            const pending = pendingCommands.get(msg.id);
+            if (!pending) {
+              return;
+            }
+            pendingCommands.delete(msg.id);
+            if (pending.timer !== undefined) {
+              clearTimeout(pending.timer);
+            }
+            if (msg.success === false) {
+              const errObj = isPlainRecord(msg.error) ? msg.error : {};
+              const code = typeof errObj.code === 'string' ? errObj.code : undefined;
+              const message =
+                typeof errObj.message === 'string' ? errObj.message : 'WebSocket command failed';
+              pending.reject(new HaWsCommandError(message, code));
+            } else {
+              pending.resolve(msg.result);
+            }
+            return;
+          }
+
+          if (msg.type === 'event' && isPlainRecord(msg.event)) {
+            if (msg.event.event_type === 'state_changed') {
+              queueStateChange(msg.event.data);
+            }
+          }
+        },
+        onError: () => {
+          if (!settled) {
+            closeActiveSocket();
+            finish({
+              ok: false,
+              error: timedOut
+                ? buildTimeoutError(false)
+                : cancelled
+                  ? buildTimeoutError(true)
+                  : buildNetworkError(),
+            });
+          }
+        },
+        onClose: () => {
+          const wasAuthenticated = activeAuthenticated;
+          closeActiveSocket();
+          if (!settled) {
+            finish({
+              ok: false,
+              error: timedOut
+                ? buildTimeoutError(false)
+                : cancelled
+                  ? buildTimeoutError(true)
+                  : buildNetworkError(),
+            });
+            return;
+          }
+          if (wasAuthenticated && initialEstablished && !sessionClosed) {
+            scheduleReconnect();
+          }
+        },
+      });
+    });
+
+    inFlightConnect = promise;
+    return promise;
+  };
+
+  const session: HaWebSocketSession = {
+    refresh: async (): Promise<FetchHaStatesResult> => {
+      if (sessionClosed) {
+        return {
+          ok: false,
+          error: {
+            kind: 'network',
+            title: 'Connection closed',
+            detail: 'Reconnect to Home Assistant to refresh entities.',
+          },
+        };
+      }
+
+      if (activeSocket && activeAuthenticated && activeSocket.readyState === 1) {
+        try {
+          const boot = await runBootstrap(activeSocket, false);
+          options.onEntitiesUpdated?.(boot.entities, boot.areas);
+          return {
+            ok: true,
+            url: normalizedUrl,
+            entities: boot.entities,
+            areas: boot.areas,
+            totalRawStates: boot.totalRawStates,
+          };
+        } catch (err) {
+          closeActiveSocket();
+          if (err instanceof HaWsCommandError && err.code === 'invalid_payload') {
+            return {
+              ok: false,
+              error: {
+                kind: 'invalid_payload',
+                title: 'Unexpected Home Assistant response',
+                detail: err.message,
+              },
+            };
+          }
+          if (err instanceof HaWsCommandError && err.code === 'timeout') {
+            return { ok: false, error: buildTimeoutError(false) };
+          }
+          return { ok: false, error: buildNetworkError() };
+        }
+      }
+
+      clearReconnectTimer();
+      reconnectAttempt = 0;
+      const res = await openAndBootstrap();
+      if (res.ok) {
+        options.onReconnectingChange?.(false);
+        options.onEntitiesUpdated?.(res.entities, res.areas);
+        return {
+          ok: true,
+          url: res.url,
+          entities: res.entities,
+          areas: res.areas,
+          totalRawStates: res.totalRawStates,
+        };
+      }
+      return { ok: false, error: res.error };
+    },
+    close: () => {
+      if (sessionClosed) {
+        return;
+      }
+      sessionClosed = true;
+      clearReconnectTimer();
+      clearStreamTimer();
+      pendingStateUpdates.clear();
+      closeActiveSocket();
+    },
+  };
+
+  return openAndBootstrap(options.signal);
 }

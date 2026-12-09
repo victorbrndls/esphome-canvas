@@ -14,6 +14,8 @@ const SAMPLE_ENTITIES: HaCatalogEntity[] = [
     friendlyName: 'Churrasqueira Spots',
     icon: 'mdi:brightness-6',
     state: 'on',
+    areaId: 'patio',
+    areaName: 'Patio',
     attributes: {
       supportedColorModes: ['brightness'],
       brightnessPercent: 80,
@@ -52,6 +54,9 @@ describe('haSnapshotStorage', () => {
 
     const restored = readHaSnapshot();
     expect(restored).toEqual(saved);
+    expect(restored?.entities[0].areaId).toBe('patio');
+    expect(restored?.entities[0].areaName).toBe('Patio');
+    expect(restored?.entities[1].areaId).toBeUndefined();
 
     clearHaSnapshot();
     expect(localStorage.getItem(HA_SNAPSHOT_STORAGE_KEY)).toBeNull();
@@ -91,6 +96,18 @@ describe('haSnapshotStorage', () => {
         importedAt: '2026-12-08T16:00:00.000Z',
         totalRawStates: 1,
         entities: [{ entityId: 'invalid.domain', domain: 'weather' }],
+      })
+    );
+    expect(readHaSnapshot()).toBeNull();
+
+    // Reject invalid non-string areaId
+    localStorage.setItem(
+      HA_SNAPSHOT_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        importedAt: '2026-12-08T16:00:00.000Z',
+        totalRawStates: 1,
+        entities: [{ ...SAMPLE_ENTITIES[0], areaId: 123 }],
       })
     );
     expect(readHaSnapshot()).toBeNull();

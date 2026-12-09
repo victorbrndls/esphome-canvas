@@ -12,12 +12,25 @@ export type HaUrlValidationResult =
 
 /**
  * Normalizes a user-supplied Home Assistant base URL by trimming whitespace,
- * stripping trailing slashes, and stripping accidental `/api` or `/api/states` suffixes.
+ * converting ws:// or wss:// to http:// or https://, stripping trailing slashes,
+ * and stripping accidental `/api`, `/api/states`, or `/api/websocket` suffixes.
  */
 export function normalizeHaBaseUrl(rawUrl: string): string {
   let cleaned = rawUrl.trim().replace(/\/+$/, '');
-  cleaned = cleaned.replace(/\/api(?:\/states)?$/i, '');
+  cleaned = cleaned.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
+  cleaned = cleaned.replace(/\/api(?:\/(?:states|websocket))?$/i, '');
   return cleaned.replace(/\/+$/, '');
+}
+
+/**
+ * Converts a validated HTTP(S) Home Assistant base URL into its `/api/websocket` endpoint URL,
+ * preserving any reverse-proxy base path.
+ */
+export function toHaWebSocketUrl(baseUrl: string): string {
+  const parsed = new URL(baseUrl);
+  parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.protocol}//${parsed.host}${cleanPath === '/' ? '' : cleanPath}/api/websocket`;
 }
 
 export function validateHaBaseUrl(rawUrl: string): HaUrlValidationResult {
@@ -29,7 +42,7 @@ export function validateHaBaseUrl(rawUrl: string): HaUrlValidationResult {
   if (!/^https?:\/\//i.test(normalized)) {
     return {
       ok: false,
-      error: 'Home Assistant URL must start with http:// or https://.',
+      error: 'Home Assistant URL must start with http://, https://, ws://, or wss://.',
     };
   }
 

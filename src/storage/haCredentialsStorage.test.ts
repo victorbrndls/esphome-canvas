@@ -10,6 +10,7 @@ import {
   normalizeHaBaseUrl,
   readHaCredentials,
   saveHaCredentials,
+  toHaWebSocketUrl,
   validateHaBaseUrl,
 } from './haCredentialsStorage';
 
@@ -24,7 +25,7 @@ describe('haCredentialsStorage', () => {
     expect(HA_URL_STORAGE_KEY).not.toBe(HA_TOKEN_STORAGE_KEY);
   });
 
-  it('normalizes trailing slashes and /api/states suffixes', () => {
+  it('normalizes trailing slashes, ws/wss schemes, and /api/states or /api/websocket suffixes', () => {
     expect(normalizeHaBaseUrl('  http://homeassistant.local:8123/  ')).toBe(
       'http://homeassistant.local:8123'
     );
@@ -33,6 +34,21 @@ describe('haCredentialsStorage', () => {
     );
     expect(normalizeHaBaseUrl('https://ha.example.com/api')).toBe(
       'https://ha.example.com'
+    );
+    expect(normalizeHaBaseUrl('ws://homeassistant.local:8123/api/websocket/')).toBe(
+      'http://homeassistant.local:8123'
+    );
+    expect(normalizeHaBaseUrl('wss://ha.example.com/hass/api/websocket')).toBe(
+      'https://ha.example.com/hass'
+    );
+  });
+
+  it('converts validated HTTP(S) base URLs to WebSocket /api/websocket URLs preserving base paths', () => {
+    expect(toHaWebSocketUrl('http://homeassistant.local:8123')).toBe(
+      'ws://homeassistant.local:8123/api/websocket'
+    );
+    expect(toHaWebSocketUrl('https://ha.example.com/subpath')).toBe(
+      'wss://ha.example.com/subpath/api/websocket'
     );
   });
 
@@ -44,6 +60,11 @@ describe('haCredentialsStorage', () => {
     expect(validateHaBaseUrl('https://my-home.ui.nabu.casa/api/states')).toEqual({
       ok: true,
       url: 'https://my-home.ui.nabu.casa',
+    });
+
+    expect(validateHaBaseUrl('wss://ha.example.com/api/websocket')).toEqual({
+      ok: true,
+      url: 'https://ha.example.com',
     });
 
     expect(validateHaBaseUrl('')).toMatchObject({ ok: false });

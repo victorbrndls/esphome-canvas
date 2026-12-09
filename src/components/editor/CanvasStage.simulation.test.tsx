@@ -114,10 +114,12 @@ function StatefulStage({
   project,
   entitiesById,
   initialTheme,
+  isLiveStreamActive = false,
 }: {
   project: CanvasProject;
   entitiesById: Map<string, HaCatalogEntity>;
   initialTheme: ThemeMode;
+  isLiveStreamActive?: boolean;
 }) {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [mode, setMode] = useState<CanvasMode>('edit');
@@ -131,6 +133,7 @@ function StatefulStage({
       selectedTileId={selectedTileId}
       theme={theme}
       mode={mode}
+      isLiveStreamActive={isLiveStreamActive}
       activeDrag={null}
       onModeChange={setMode}
       onThemeChange={setTheme}
@@ -604,5 +607,66 @@ describe('CanvasStage Edit / Simulate interactive parity', () => {
       faultSelect.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(toggleEl.textContent).toContain('N/A');
+  });
+
+  it('streams read-only live HA updates into Simulate mode while preserving untouched local preview overrides', async () => {
+    const { project, entitiesById } = buildTestStageData();
+
+    await act(async () => {
+      root.render(
+        <StatefulStage
+          project={project}
+          entitiesById={entitiesById}
+          initialTheme="dark"
+          isLiveStreamActive
+        />
+      );
+    });
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    expect(container.textContent).toContain('Live HA stream · Read-only');
+
+    const toggleEl = getTileEl(container, 'tile-toggle');
+    const compactDimmer = getTileEl(container, 'tile-compact-dimmer');
+    const sensorEl = getTileEl(container, 'tile-sensor');
+
+    // User toggles both Ceiling Light and Kitchen Spot locally in Simulate mode
+    await act(async () => {
+      toggleEl.click();
+      compactDimmer.click();
+    });
+    expect(toggleEl.textContent).toContain('Off');
+    expect(compactDimmer.textContent).toContain('OFF');
+
+    // Incoming WebSocket state_changed update arrives for Ceiling Light (now 'on') and Temperature (now 25.8)
+    const nextEntities = new Map(entitiesById);
+    nextEntities.set('light.living_room_ceiling', {
+      ...entitiesById.get('light.living_room_ceiling')!,
+      state: 'on',
+    });
+    nextEntities.set('sensor.living_room_temperature', {
+      ...entitiesById.get('sensor.living_room_temperature')!,
+      state: '25.8',
+    });
+
+    await act(async () => {
+      root.render(
+        <StatefulStage
+          project={project}
+          entitiesById={nextEntities}
+          initialTheme="dark"
+          isLiveStreamActive
+        />
+      );
+    });
+
+    // Streamed entities supersede stale local overrides on those entities,
+    // while untouched Kitchen Spot keeps its local OFF preview override
+    expect(toggleEl.textContent).toContain('On');
+    expect(sensorEl.textContent).toContain('25.8');
+    expect(compactDimmer.textContent).toContain('OFF');
   });
 });
