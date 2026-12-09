@@ -21,6 +21,9 @@ import {
   TileSizePreset,
   TileSlotContent,
   TimestampFormat,
+  WifiIpMode,
+  WifiManualIpConfig,
+  WifiPowerSaveMode,
   slugifyDeviceName,
 } from '../../types/project';
 import {
@@ -30,6 +33,13 @@ import {
   parseSecretNameInput,
   sanitizeSecretName,
 } from '../../utils/encryptionKey';
+import {
+  DEFAULT_SUBNET_MASK,
+  hasCompleteManualIp,
+  isValidIpv4,
+  normalizeIpv4Input,
+  suggestGatewayFromIp,
+} from '../../utils/networkConfig';
 import {
   TILE_SIZE_OPTIONS,
   getMinimumGridForTiles,
@@ -90,6 +100,10 @@ export function RightSidebar({
   const [encryptionKeyError, setEncryptionKeyError] = useState<string | null>(null);
   const [secretNameDraft, setSecretNameDraft] = useState<string | null>(null);
   const [copiedEncryptionKey, setCopiedEncryptionKey] = useState(false);
+  const [staticIpDraft, setStaticIpDraft] = useState<string | null>(null);
+  const [gatewayDraft, setGatewayDraft] = useState<string | null>(null);
+  const [subnetDraft, setSubnetDraft] = useState<string | null>(null);
+  const [dns1Draft, setDns1Draft] = useState<string | null>(null);
 
   useEffect(() => {
     setProjectNameDraft(null);
@@ -98,6 +112,10 @@ export function RightSidebar({
     setEncryptionKeyError(null);
     setSecretNameDraft(null);
     setCopiedEncryptionKey(false);
+    setStaticIpDraft(null);
+    setGatewayDraft(null);
+    setSubnetDraft(null);
+    setDns1Draft(null);
   }, [project.id]);
 
   const liveYaml = useMemo(() => generatePanelYaml(project), [project]);
@@ -414,7 +432,11 @@ export function RightSidebar({
           {isLightTile && canSwitchLightMode && (
             <div>
               <span className="block text-[11px] text-[#f2f3f5]/60">Light Control Mode</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+              <div
+              role="group"
+              aria-label="IP Assignment"
+              className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
+            >
                 <button
                   type="button"
                   onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'toggle' }))}
@@ -444,7 +466,11 @@ export function RightSidebar({
           {canSwitchAutomationMode && (
             <div>
               <span className="block text-[11px] text-[#f2f3f5]/60">Automation Mode</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+              <div
+              role="group"
+              aria-label="IP Assignment"
+              className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
+            >
                 <button
                   type="button"
                   onClick={() => onUpdateTile(tile.id, (prev) => ({ ...prev, type: 'toggle' }))}
@@ -733,6 +759,50 @@ export function RightSidebar({
     const isPresetTimeout = SLEEP_TIMEOUT_PRESETS.some(
       (preset) => preset.value === project.sleepTimeoutSeconds
     );
+    const wifiIpMode: WifiIpMode = project.wifiIpMode === 'static' ? 'static' : 'dhcp';
+    const wifiPowerSaveMode: WifiPowerSaveMode = project.wifiPowerSaveMode ?? 'none';
+    const currentManualIp: WifiManualIpConfig = project.wifiManualIp ?? {
+      staticIp: '',
+      gateway: '',
+      subnet: DEFAULT_SUBNET_MASK,
+    };
+    const staticIpValue = staticIpDraft ?? currentManualIp.staticIp;
+    const gatewayValue = gatewayDraft ?? currentManualIp.gateway;
+    const subnetValue = subnetDraft ?? currentManualIp.subnet;
+    const dns1Value = dns1Draft ?? currentManualIp.dns1 ?? '';
+    const activeStaticIp =
+      wifiIpMode === 'static' &&
+      currentManualIp.staticIp &&
+      isValidIpv4(currentManualIp.staticIp)
+        ? currentManualIp.staticIp
+        : null;
+
+    const updateManualIp = (updater: (prev: WifiManualIpConfig) => WifiManualIpConfig) => {
+      onUpdateProject((prev) => {
+        const base: WifiManualIpConfig = prev.wifiManualIp ?? {
+          staticIp: '',
+          gateway: '',
+          subnet: DEFAULT_SUBNET_MASK,
+        };
+        const next = updater(base);
+        return {
+          ...prev,
+          wifiIpMode: 'static',
+          wifiManualIp: next,
+        };
+      });
+    };
+
+    const invalidNetworkField =
+      staticIpDraft !== null && staticIpDraft.trim() !== '' && !isValidIpv4(staticIpDraft)
+        ? 'Static IP must be a valid IPv4 address (e.g. 192.168.1.50).'
+        : gatewayDraft !== null && gatewayDraft.trim() !== '' && !isValidIpv4(gatewayDraft)
+          ? 'Gateway must be a valid IPv4 address (e.g. 192.168.1.1).'
+          : subnetDraft !== null && subnetDraft.trim() !== '' && !isValidIpv4(subnetDraft)
+            ? 'Subnet mask must be a valid IPv4 address (e.g. 255.255.255.0).'
+            : dns1Draft !== null && dns1Draft.trim() !== '' && !isValidIpv4(dns1Draft)
+              ? 'Primary DNS must be a valid IPv4 address (e.g. 192.168.1.1).'
+              : null;
 
     return (
       <div className="space-y-5">
@@ -804,7 +874,329 @@ export function RightSidebar({
           />
           <p className="stitch-mono mt-1.5 text-[10px] text-[#f2f3f5]/48">
             Host: {slugifyDeviceName(deviceDraft ?? project.deviceName)}.local
+            {activeStaticIp ? ` · ${activeStaticIp}` : ''}
           </p>
+        </div>
+
+        {/* Wi-Fi & Network */}
+        <div className="space-y-3">
+          <span className="block text-xs font-medium text-[#f2f3f5]/82">Wi-Fi &amp; Network</span>
+
+          <div>
+            <span className="block text-[11px] text-[#f2f3f5]/65">IP Assignment</span>
+            <div
+              role="group"
+              aria-label="IP Assignment"
+              className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
+            >
+              {(
+                [
+                  { mode: 'dhcp', label: 'DHCP' },
+                  { mode: 'static', label: 'Static IP' },
+                ] as Array<{ mode: WifiIpMode; label: string }>
+              ).map(({ mode, label }) => {
+                const active = wifiIpMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setStaticIpDraft(null);
+                      setGatewayDraft(null);
+                      setSubnetDraft(null);
+                      setDns1Draft(null);
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        wifiIpMode: mode === 'static' ? 'static' : undefined,
+                        ...(mode === 'static' && !prev.wifiManualIp
+                          ? {
+                              wifiManualIp: {
+                                staticIp: '',
+                                gateway: '',
+                                subnet: DEFAULT_SUBNET_MASK,
+                              },
+                            }
+                          : {}),
+                      }));
+                    }}
+                    className={`rounded-full py-1.5 text-xs font-medium transition ${
+                      active
+                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {wifiIpMode === 'static' && (
+              <div className="mt-2.5 space-y-2.5">
+                <div>
+                  <label
+                    htmlFor="settings-wifi-static-ip"
+                    className="block text-[11px] text-[#f2f3f5]/65"
+                  >
+                    Static IP
+                  </label>
+                  <input
+                    id="settings-wifi-static-ip"
+                    type="text"
+                    value={staticIpValue}
+                    placeholder="192.168.1.50"
+                    onChange={(event) => {
+                      const rawVal = event.target.value;
+                      setStaticIpDraft(rawVal);
+                      if (rawVal.trim() === '') {
+                        updateManualIp((prev) => ({ ...prev, staticIp: '' }));
+                      } else if (isValidIpv4(rawVal)) {
+                        const normalized = normalizeIpv4Input(rawVal);
+                        updateManualIp((prev) => ({ ...prev, staticIp: normalized }));
+                      }
+                    }}
+                    onBlur={() => {
+                      if (staticIpDraft === null) {
+                        return;
+                      }
+                      if (staticIpDraft.trim() === '') {
+                        setStaticIpDraft(null);
+                        updateManualIp((prev) => ({ ...prev, staticIp: '' }));
+                        return;
+                      }
+                      if (isValidIpv4(staticIpDraft)) {
+                        const normalized = normalizeIpv4Input(staticIpDraft);
+                        const suggested =
+                          gatewayValue.trim() === '' ? suggestGatewayFromIp(normalized) : null;
+                        setStaticIpDraft(null);
+                        if (suggested) {
+                          setGatewayDraft(null);
+                        }
+                        updateManualIp((prev) => ({
+                          ...prev,
+                          staticIp: normalized,
+                          ...(suggested && prev.gateway === '' ? { gateway: suggested } : {}),
+                        }));
+                      }
+                    }}
+                    className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label
+                      htmlFor="settings-wifi-gateway"
+                      className="block text-[11px] text-[#f2f3f5]/65"
+                    >
+                      Gateway
+                    </label>
+                    <input
+                      id="settings-wifi-gateway"
+                      type="text"
+                      value={gatewayValue}
+                      placeholder={suggestGatewayFromIp(staticIpValue) ?? '192.168.1.1'}
+                      onChange={(event) => {
+                        const rawVal = event.target.value;
+                        setGatewayDraft(rawVal);
+                        if (rawVal.trim() === '') {
+                          updateManualIp((prev) => ({ ...prev, gateway: '' }));
+                        } else if (isValidIpv4(rawVal)) {
+                          const normalized = normalizeIpv4Input(rawVal);
+                          updateManualIp((prev) => ({ ...prev, gateway: normalized }));
+                        }
+                      }}
+                      onBlur={() => {
+                        if (gatewayDraft === null) {
+                          return;
+                        }
+                        if (gatewayDraft.trim() === '') {
+                          setGatewayDraft(null);
+                          updateManualIp((prev) => ({ ...prev, gateway: '' }));
+                          return;
+                        }
+                        if (isValidIpv4(gatewayDraft)) {
+                          const normalized = normalizeIpv4Input(gatewayDraft);
+                          setGatewayDraft(null);
+                          updateManualIp((prev) => ({ ...prev, gateway: normalized }));
+                        }
+                      }}
+                      className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="settings-wifi-subnet"
+                      className="block text-[11px] text-[#f2f3f5]/65"
+                    >
+                      Subnet Mask
+                    </label>
+                    <input
+                      id="settings-wifi-subnet"
+                      type="text"
+                      value={subnetValue}
+                      placeholder={DEFAULT_SUBNET_MASK}
+                      onChange={(event) => {
+                        const rawVal = event.target.value;
+                        setSubnetDraft(rawVal);
+                        if (isValidIpv4(rawVal)) {
+                          const normalized = normalizeIpv4Input(rawVal);
+                          updateManualIp((prev) => ({ ...prev, subnet: normalized }));
+                        }
+                      }}
+                      onBlur={() => {
+                        if (subnetDraft === null) {
+                          return;
+                        }
+                        if (subnetDraft.trim() === '') {
+                          setSubnetDraft(null);
+                          updateManualIp((prev) => ({ ...prev, subnet: DEFAULT_SUBNET_MASK }));
+                          return;
+                        }
+                        if (isValidIpv4(subnetDraft)) {
+                          const normalized = normalizeIpv4Input(subnetDraft);
+                          setSubnetDraft(null);
+                          updateManualIp((prev) => ({ ...prev, subnet: normalized }));
+                        }
+                      }}
+                      className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="settings-wifi-dns1"
+                    className="block text-[11px] text-[#f2f3f5]/65"
+                  >
+                    Primary DNS (Optional)
+                  </label>
+                  <input
+                    id="settings-wifi-dns1"
+                    type="text"
+                    value={dns1Value}
+                    placeholder="192.168.1.1"
+                    onChange={(event) => {
+                      const rawVal = event.target.value;
+                      setDns1Draft(rawVal);
+                      if (rawVal.trim() === '') {
+                        updateManualIp((prev) => {
+                          const { dns1: _omitDns, ...rest } = prev;
+                          return rest;
+                        });
+                      } else if (isValidIpv4(rawVal)) {
+                        const normalized = normalizeIpv4Input(rawVal);
+                        updateManualIp((prev) => ({ ...prev, dns1: normalized }));
+                      }
+                    }}
+                    onBlur={() => {
+                      if (dns1Draft === null) {
+                        return;
+                      }
+                      if (dns1Draft.trim() === '') {
+                        setDns1Draft(null);
+                        updateManualIp((prev) => {
+                          const { dns1: _omitDns, ...rest } = prev;
+                          return rest;
+                        });
+                        return;
+                      }
+                      if (isValidIpv4(dns1Draft)) {
+                        const normalized = normalizeIpv4Input(dns1Draft);
+                        setDns1Draft(null);
+                        updateManualIp((prev) => ({ ...prev, dns1: normalized }));
+                      }
+                    }}
+                    className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+                  />
+                </div>
+
+                {invalidNetworkField ? (
+                  <p className="text-[11px] text-rose-300">{invalidNetworkField}</p>
+                ) : hasCompleteManualIp(project.wifiManualIp) ? (
+                  <p className="text-[10px] leading-relaxed text-[#f2f3f5]/48">
+                    Writes <code className="stitch-mono">manual_ip</code> to panel.yaml to skip DHCP
+                    on connect and target this IP directly for OTA updates.
+                  </p>
+                ) : (
+                  <p className="text-[10px] leading-relaxed text-[#f2f3f5]/48">
+                    Enter a valid Static IP, Gateway, and Subnet Mask to emit{' '}
+                    <code className="stitch-mono">manual_ip</code> in panel.yaml.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <label
+            htmlFor="settings-wifi-fast-connect"
+            className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#181b22] px-3 py-2.5 text-xs text-[#f2f3f5]"
+          >
+            <span>
+              <span className="block font-medium text-[#f2f3f5]">Fast Wi-Fi connect</span>
+              <span className="mt-0.5 block text-[10px] leading-relaxed text-[#f2f3f5]/52">
+                Adds <code className="stitch-mono">fast_connect: true</code> to skip full channel
+                scans on boot or reconnect. Best for single-router networks; leave off on multi-AP
+                mesh Wi-Fi.
+              </span>
+            </span>
+            <input
+              id="settings-wifi-fast-connect"
+              type="checkbox"
+              checked={Boolean(project.wifiFastConnect)}
+              onChange={(event) =>
+                onUpdateProject((prev) => ({
+                  ...prev,
+                  wifiFastConnect: event.target.checked ? true : undefined,
+                }))
+              }
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c74ff]"
+            />
+          </label>
+
+          <div>
+            <span className="block text-[11px] text-[#f2f3f5]/65">Wi-Fi Power Save</span>
+            <div
+              role="group"
+              aria-label="Wi-Fi Power Save"
+              className="mt-1.5 grid grid-cols-3 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
+            >
+              {(
+                [
+                  { mode: 'none', label: 'None' },
+                  { mode: 'light', label: 'Light' },
+                  { mode: 'high', label: 'High' },
+                ] as Array<{ mode: WifiPowerSaveMode; label: string }>
+              ).map(({ mode, label }) => {
+                const active = wifiPowerSaveMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() =>
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        wifiPowerSaveMode: mode === 'none' ? undefined : mode,
+                      }))
+                    }
+                    className={`rounded-full py-1.5 text-xs font-medium transition ${
+                      active
+                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
+              {wifiPowerSaveMode === 'none'
+                ? 'Keeps Wi-Fi awake while the screen backlight is off so Home Assistant updates and tap-to-wake stay instant.'
+                : 'Allows ESP32 Wi-Fi modem sleep between beacons. Can add wake-up delay or API timeouts on mains-powered panels.'}
+            </p>
+          </div>
         </div>
 
         {/* API & OTA Encryption */}

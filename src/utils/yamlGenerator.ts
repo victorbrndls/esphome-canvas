@@ -39,6 +39,11 @@ import {
   normalizeNoiseKeyInput,
   sanitizeSecretName,
 } from './encryptionKey';
+import {
+  hasCompleteManualIp,
+  isValidIpv4,
+  normalizeIpv4Input,
+} from './networkConfig';
 
 const MDI_WEBFONT_URL =
   'https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf';
@@ -2429,6 +2434,29 @@ export function generatePanelYaml(project: CanvasProject): string {
     apiLines.push('  encryption:', `    key: !secret ${secretName}`);
   }
 
+  const wifiPowerSaveMode = project.wifiPowerSaveMode ?? 'none';
+  const wifiLines: string[] = [
+    'wifi:',
+    '  ssid: !secret wifi_ssid',
+    '  password: !secret wifi_password',
+    `  power_save_mode: ${wifiPowerSaveMode}`,
+  ];
+  if (project.wifiFastConnect) {
+    wifiLines.push('  fast_connect: true');
+  }
+  if (project.wifiIpMode === 'static' && hasCompleteManualIp(project.wifiManualIp)) {
+    const manualIp = project.wifiManualIp;
+    wifiLines.push(
+      '  manual_ip:',
+      `    static_ip: ${normalizeIpv4Input(manualIp.staticIp)}`,
+      `    gateway: ${normalizeIpv4Input(manualIp.gateway)}`,
+      `    subnet: ${normalizeIpv4Input(manualIp.subnet)}`
+    );
+    if (manualIp.dns1 && isValidIpv4(manualIp.dns1)) {
+      wifiLines.push(`    dns1: ${normalizeIpv4Input(manualIp.dns1)}`);
+    }
+  }
+
   const lines: string[] = [
     '# ============================================================================',
     `# ESPHome Canvas — ${board.name} (${board.model})`,
@@ -2458,9 +2486,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     'logger:',
     '  level: INFO',
     '',
-    'wifi:',
-    '  ssid: !secret wifi_ssid',
-    '  password: !secret wifi_password',
+    ...wifiLines,
     '',
     ...apiLines,
   ];

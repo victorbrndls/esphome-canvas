@@ -1,10 +1,12 @@
 import {
   CanvasProject,
   ValidationResult,
+  WifiManualIpConfig,
   generateId,
   validateProjectData,
 } from '../types/project';
 import { generateApiEncryptionKey } from '../utils/encryptionKey';
+import { DEFAULT_SUBNET_MASK } from '../utils/networkConfig';
 
 export const STORAGE_KEY = 'esphome-canvas:projects:v1';
 
@@ -94,12 +96,32 @@ export function duplicateProject(id: string): CanvasProject | null {
   }
 
   const now = new Date().toISOString();
-  const { otaAllowPlaintextUpload: _omitMigrationFlag, ...targetWithoutMigration } = target;
+  const {
+    otaAllowPlaintextUpload: _omitMigrationFlag,
+    wifiIpMode: _omitWifiIpMode,
+    wifiManualIp,
+    ...targetWithoutCollisionFields
+  } = target;
+
+  let duplicatedManualIp: WifiManualIpConfig | undefined;
+  if (
+    wifiManualIp &&
+    (wifiManualIp.gateway !== '' ||
+      wifiManualIp.subnet !== DEFAULT_SUBNET_MASK ||
+      Boolean(wifiManualIp.dns1))
+  ) {
+    duplicatedManualIp = {
+      ...wifiManualIp,
+      staticIp: '',
+    };
+  }
+
   const copy: CanvasProject = {
-    ...targetWithoutMigration,
+    ...targetWithoutCollisionFields,
     id: generateId('proj'),
     name: `${target.name} (Copy)`,
     apiEncryptionKey: generateApiEncryptionKey(),
+    ...(duplicatedManualIp ? { wifiManualIp: duplicatedManualIp } : {}),
     pages: target.pages.map((page) => ({
       ...page,
       tiles: page.tiles.map((tile) => ({ ...tile })),

@@ -5,12 +5,27 @@ import {
   normalizeNoiseKeyInput,
   sanitizeSecretName,
 } from '../utils/encryptionKey';
+import {
+  DEFAULT_SUBNET_MASK,
+  isValidIpv4,
+  normalizeIpv4Input,
+} from '../utils/networkConfig';
 
 export const SCHEMA_VERSION = 1 as const;
 
 export type ThemeMode = 'light' | 'dark';
 
 export type ApiEncryptionMode = 'inline' | 'secret' | 'none';
+
+export type WifiPowerSaveMode = 'none' | 'light' | 'high';
+export type WifiIpMode = 'dhcp' | 'static';
+
+export interface WifiManualIpConfig {
+  staticIp: string;
+  gateway: string;
+  subnet: string;
+  dns1?: string;
+}
 
 export type TileSizePreset = '1x1' | '2x1' | '2x2';
 
@@ -78,6 +93,10 @@ export interface CanvasProject {
   apiEncryptionKey: string;
   apiEncryptionSecretName: string;
   otaAllowPlaintextUpload?: boolean;
+  wifiPowerSaveMode?: WifiPowerSaveMode;
+  wifiFastConnect?: boolean;
+  wifiIpMode?: WifiIpMode;
+  wifiManualIp?: WifiManualIpConfig;
   pages: PanelPage[];
   createdAt: string;
   updatedAt: string;
@@ -96,6 +115,10 @@ export interface CreateNewProjectParams {
   apiEncryptionKey?: string;
   apiEncryptionSecretName?: string;
   otaAllowPlaintextUpload?: boolean;
+  wifiPowerSaveMode?: WifiPowerSaveMode;
+  wifiFastConnect?: boolean;
+  wifiIpMode?: WifiIpMode;
+  wifiManualIp?: WifiManualIpConfig;
 }
 
 export type ValidationResult<T> =
@@ -147,6 +170,69 @@ function clampSleepTimeout(value: number, fallback: number): number {
   return value;
 }
 
+function sanitizeWifiPowerSaveMode(raw: unknown): WifiPowerSaveMode {
+  return raw === 'light' || raw === 'high' ? raw : 'none';
+}
+
+function sanitizeWifiIpMode(raw: unknown): WifiIpMode {
+  return raw === 'static' ? 'static' : 'dhcp';
+}
+
+function sanitizeWifiManualIp(raw: unknown): WifiManualIpConfig | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  const staticIp =
+    typeof raw.staticIp === 'string' && isValidIpv4(raw.staticIp)
+      ? normalizeIpv4Input(raw.staticIp)
+      : '';
+  const gateway =
+    typeof raw.gateway === 'string' && isValidIpv4(raw.gateway)
+      ? normalizeIpv4Input(raw.gateway)
+      : '';
+  const subnet =
+    typeof raw.subnet === 'string' && isValidIpv4(raw.subnet)
+      ? normalizeIpv4Input(raw.subnet)
+      : DEFAULT_SUBNET_MASK;
+  const dns1 =
+    typeof raw.dns1 === 'string' && isValidIpv4(raw.dns1)
+      ? normalizeIpv4Input(raw.dns1)
+      : undefined;
+
+  return {
+    staticIp,
+    gateway,
+    subnet,
+    ...(dns1 ? { dns1 } : {}),
+  };
+}
+
+function resolvePersistedManualIp(
+  ipMode: WifiIpMode,
+  rawManualIp: unknown
+): WifiManualIpConfig | undefined {
+  const sanitized = sanitizeWifiManualIp(rawManualIp);
+  if (ipMode === 'static') {
+    return (
+      sanitized ?? {
+        staticIp: '',
+        gateway: '',
+        subnet: DEFAULT_SUBNET_MASK,
+      }
+    );
+  }
+  if (
+    sanitized &&
+    (sanitized.staticIp !== '' ||
+      sanitized.gateway !== '' ||
+      sanitized.subnet !== DEFAULT_SUBNET_MASK ||
+      Boolean(sanitized.dns1))
+  ) {
+    return sanitized;
+  }
+  return undefined;
+}
+
 export function createNewProject(params: CreateNewProjectParams): CanvasProject {
   const now = new Date().toISOString();
   const trimmedName = params.name.trim() || 'Untitled Panel';
@@ -163,6 +249,9 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
     params.apiEncryptionSecretName,
     DEFAULT_API_ENCRYPTION_SECRET_NAME
   );
+  const wifiPowerSaveMode = sanitizeWifiPowerSaveMode(params.wifiPowerSaveMode);
+  const wifiIpMode = sanitizeWifiIpMode(params.wifiIpMode);
+  const wifiManualIp = resolvePersistedManualIp(wifiIpMode, params.wifiManualIp);
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -181,6 +270,10 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
     apiEncryptionKey,
     apiEncryptionSecretName,
     ...(params.otaAllowPlaintextUpload ? { otaAllowPlaintextUpload: true } : {}),
+    ...(wifiPowerSaveMode !== 'none' ? { wifiPowerSaveMode } : {}),
+    ...(params.wifiFastConnect ? { wifiFastConnect: true } : {}),
+    ...(wifiIpMode === 'static' ? { wifiIpMode } : {}),
+    ...(wifiManualIp ? { wifiManualIp } : {}),
     pages: [
       {
         id: 'page-main',
@@ -428,6 +521,9 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     raw.apiEncryptionSecretName,
     DEFAULT_API_ENCRYPTION_SECRET_NAME
   );
+  const wifiPowerSaveMode = sanitizeWifiPowerSaveMode(raw.wifiPowerSaveMode);
+  const wifiIpMode = sanitizeWifiIpMode(raw.wifiIpMode);
+  const wifiManualIp = resolvePersistedManualIp(wifiIpMode, raw.wifiManualIp);
 
   const project: CanvasProject = {
     schemaVersion: SCHEMA_VERSION,
@@ -443,6 +539,10 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     apiEncryptionKey,
     apiEncryptionSecretName,
     ...(raw.otaAllowPlaintextUpload === true ? { otaAllowPlaintextUpload: true } : {}),
+    ...(wifiPowerSaveMode !== 'none' ? { wifiPowerSaveMode } : {}),
+    ...(raw.wifiFastConnect === true ? { wifiFastConnect: true } : {}),
+    ...(wifiIpMode === 'static' ? { wifiIpMode } : {}),
+    ...(wifiManualIp ? { wifiManualIp } : {}),
     pages: cleanPages,
     createdAt,
     updatedAt,

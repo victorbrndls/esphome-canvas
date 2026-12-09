@@ -184,9 +184,12 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(yaml).toContain('pin: GPIO38');
     expect(yaml).toContain('id: display_backlight');
 
-    // !secret Wi-Fi, inline Noise API encryption & modern OTA encryption
+    // !secret Wi-Fi, power_save_mode: none, inline Noise API encryption & modern OTA encryption
     expect(yaml).toContain('ssid: !secret wifi_ssid');
     expect(yaml).toContain('password: !secret wifi_password');
+    expect(yaml).toContain('power_save_mode: none');
+    expect(yaml).not.toContain('fast_connect:');
+    expect(yaml).not.toContain('manual_ip:');
     expect(yaml).toContain(`api:\n  encryption:\n    key: "${project.apiEncryptionKey}"`);
     expect(yaml).toContain('ota:\n  - platform: esphome\n    encryption:\n    on_begin:');
     expect(yaml).not.toContain('encryption: {}');
@@ -667,5 +670,78 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
       expect(unencryptedYaml).toContain('ota:\n  - platform: esphome\n    on_begin:');
       expect(unencryptedYaml).not.toContain('allow_plaintext_upload');
     }
+  });
+
+  it('emits power_save_mode, optional fast_connect, and manual_ip only when static IPv4 config is complete', () => {
+    const staticProject = createNewProject({
+      name: 'Hallway',
+      deviceName: 'hallway-panel',
+      wifiPowerSaveMode: 'light',
+      wifiFastConnect: true,
+      wifiIpMode: 'static',
+      wifiManualIp: {
+        staticIp: '192.168.1.50',
+        gateway: '192.168.1.1',
+        subnet: '255.255.255.0',
+        dns1: '1.1.1.1',
+      },
+    });
+    const staticYaml = generatePanelYaml(staticProject);
+    assertValidYamlStructure(staticYaml);
+    expect(staticYaml).toContain(
+      [
+        'wifi:',
+        '  ssid: !secret wifi_ssid',
+        '  password: !secret wifi_password',
+        '  power_save_mode: light',
+        '  fast_connect: true',
+        '  manual_ip:',
+        '    static_ip: 192.168.1.50',
+        '    gateway: 192.168.1.1',
+        '    subnet: 255.255.255.0',
+        '    dns1: 1.1.1.1',
+      ].join('\n')
+    );
+
+    const staticNoDnsProject = createNewProject({
+      name: 'Kitchen',
+      deviceName: 'kitchen-panel',
+      wifiIpMode: 'static',
+      wifiManualIp: {
+        staticIp: '10.0.0.42',
+        gateway: '10.0.0.1',
+        subnet: '255.255.255.0',
+      },
+    });
+    const staticNoDnsYaml = generatePanelYaml(staticNoDnsProject);
+    assertValidYamlStructure(staticNoDnsYaml);
+    expect(staticNoDnsYaml).toContain(
+      [
+        'wifi:',
+        '  ssid: !secret wifi_ssid',
+        '  password: !secret wifi_password',
+        '  power_save_mode: none',
+        '  manual_ip:',
+        '    static_ip: 10.0.0.42',
+        '    gateway: 10.0.0.1',
+        '    subnet: 255.255.255.0',
+      ].join('\n')
+    );
+    expect(staticNoDnsYaml).not.toContain('dns1:');
+
+    const incompleteStaticProject = createNewProject({
+      name: 'Bedroom',
+      deviceName: 'bedroom-panel',
+      wifiIpMode: 'static',
+      wifiManualIp: {
+        staticIp: '192.168.1.60',
+        gateway: '',
+        subnet: '255.255.255.0',
+      },
+    });
+    const incompleteYaml = generatePanelYaml(incompleteStaticProject);
+    assertValidYamlStructure(incompleteYaml);
+    expect(incompleteYaml).toContain('power_save_mode: none');
+    expect(incompleteYaml).not.toContain('manual_ip:');
   });
 });

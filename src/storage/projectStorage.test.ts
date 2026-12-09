@@ -311,5 +311,70 @@ describe('projectStorage & schema validation', () => {
 
     const secondRead = listProjects();
     expect(secondRead[0].apiEncryptionKey).toBe(firstRead[0].apiEncryptionKey);
+    expect(secondRead[0].wifiPowerSaveMode).toBeUndefined();
+    expect(secondRead[0].wifiIpMode).toBeUndefined();
+  });
+
+  it('persists Wi-Fi settings on JSON round-trip, sanitizes malformed IPs, and resets staticIp on duplicate', () => {
+    const project = createNewProject({
+      name: 'Living Room Panel',
+      deviceName: 'living-room-panel',
+      wifiPowerSaveMode: 'light',
+      wifiFastConnect: true,
+      wifiIpMode: 'static',
+      wifiManualIp: {
+        staticIp: '192.168.1.50',
+        gateway: '192.168.1.1',
+        subnet: '255.255.255.0',
+        dns1: '192.168.1.1',
+      },
+    });
+
+    const saved = saveProject(project);
+    const imported = importProjectFromJsonText(serializeProjectToJson(saved));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.project.wifiPowerSaveMode).toBe('light');
+      expect(imported.project.wifiFastConnect).toBe(true);
+      expect(imported.project.wifiIpMode).toBe('static');
+      expect(imported.project.wifiManualIp).toEqual({
+        staticIp: '192.168.1.50',
+        gateway: '192.168.1.1',
+        subnet: '255.255.255.0',
+        dns1: '192.168.1.1',
+      });
+    }
+
+    const copy = duplicateProject(saved.id);
+    expect(copy).not.toBeNull();
+    expect(copy!.wifiPowerSaveMode).toBe('light');
+    expect(copy!.wifiFastConnect).toBe(true);
+    expect(copy!.wifiIpMode).toBeUndefined();
+    expect(copy!.wifiManualIp).toEqual({
+      staticIp: '',
+      gateway: '192.168.1.1',
+      subnet: '255.255.255.0',
+      dns1: '192.168.1.1',
+    });
+
+    const badIpValidation = validateProjectData({
+      ...saved,
+      wifiPowerSaveMode: 'turbo',
+      wifiManualIp: {
+        staticIp: '999.999.1.1',
+        gateway: '192.168.1.1\nevil: true',
+        subnet: 'bad-subnet',
+        dns1: 'not-an-ip',
+      },
+    });
+    expect(badIpValidation.ok).toBe(true);
+    if (badIpValidation.ok) {
+      expect(badIpValidation.project.wifiPowerSaveMode).toBeUndefined();
+      expect(badIpValidation.project.wifiManualIp).toEqual({
+        staticIp: '',
+        gateway: '',
+        subnet: '255.255.255.0',
+      });
+    }
   });
 });

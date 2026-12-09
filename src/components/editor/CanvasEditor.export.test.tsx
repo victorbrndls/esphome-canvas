@@ -296,4 +296,90 @@ describe('CanvasEditor YAML & ZIP exports', () => {
     expect(offYaml).not.toContain('encryption:');
     expect(offYaml).not.toContain('allow_plaintext_upload');
   });
+
+  it('configures Static IP, Fast Wi-Fi connect, and Wi-Fi Power Save from Project Settings', async () => {
+    await act(async () => {
+      root.render(<EditorExportHarness />);
+    });
+
+    const setNativeValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value'
+    )!.set!;
+
+    const staticIpBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.trim() === 'Static IP'
+    );
+    expect(staticIpBtn).toBeDefined();
+
+    await act(async () => {
+      staticIpBtn!.click();
+    });
+
+    const staticIpInput = container.querySelector<HTMLInputElement>('#settings-wifi-static-ip');
+    const gatewayInput = container.querySelector<HTMLInputElement>('#settings-wifi-gateway');
+    const subnetInput = container.querySelector<HTMLInputElement>('#settings-wifi-subnet');
+    const fastConnectCheckbox = container.querySelector<HTMLInputElement>(
+      '#settings-wifi-fast-connect'
+    );
+    expect(staticIpInput).not.toBeNull();
+    expect(gatewayInput).not.toBeNull();
+    expect(subnetInput).not.toBeNull();
+    expect(subnetInput!.value).toBe('255.255.255.0');
+    expect(fastConnectCheckbox).not.toBeNull();
+    expect(fastConnectCheckbox!.checked).toBe(false);
+
+    await act(async () => {
+      setNativeValue.call(staticIpInput!, '192.168.10.50');
+      staticIpInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      staticIpInput!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+
+    // Blur auto-fills .1 gateway when gateway was empty
+    expect(gatewayInput!.value).toBe('192.168.10.1');
+    expect(container.textContent).toContain('Host: hallway-touch.local · 192.168.10.50');
+
+    await act(async () => {
+      fastConnectCheckbox!.click();
+    });
+    expect(fastConnectCheckbox!.checked).toBe(true);
+
+    const lightPowerBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[aria-label="Wi-Fi Power Save"] button')
+    ).find((btn) => btn.textContent?.trim() === 'Light');
+    expect(lightPowerBtn).toBeDefined();
+    await act(async () => {
+      lightPowerBtn!.click();
+    });
+
+    expect(container.querySelectorAll('.stitch-cta-glow')).toHaveLength(1);
+
+    const exportZipBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.includes('Export ZIP')
+    );
+    await act(async () => {
+      exportZipBtn!.click();
+      await vi.waitFor(() => {
+        expect(downloads).toHaveLength(1);
+      });
+    });
+
+    const unpacked = await readZipArchive(await readBlobBytes(downloads[0].blob));
+    const zipYaml = new TextDecoder().decode(unpacked.get(PANEL_YAML_FILENAME));
+    expect(zipYaml).toContain(
+      [
+        'wifi:',
+        '  ssid: !secret wifi_ssid',
+        '  password: !secret wifi_password',
+        '  power_save_mode: light',
+        '  fast_connect: true',
+        '  manual_ip:',
+        '    static_ip: 192.168.10.50',
+        '    gateway: 192.168.10.1',
+        '    subnet: 255.255.255.0',
+      ].join('\n')
+    );
+  });
 });
