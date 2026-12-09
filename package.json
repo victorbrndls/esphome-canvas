@@ -2,7 +2,26 @@
   "name": "esphome-canvas",
   "private": true,
   "version": "0.1.0",
+  "description": "Browser-based visual editor for designing ESP32 touch panels that control Home Assistant via native ESPHome LVGL firmware.",
+  "license": "MIT",
   "type": "module",
+  "homepage": "https://github.com/victorbrndls/esphome-canvas#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/victorbrndls/esphome-canvas.git"
+  },
+  "bugs": {
+    "url": "https://github.com/victorbrndls/esphome-canvas/issues"
+  },
+  "keywords": [
+    "esphome",
+    "home-assistant",
+    "lvgl",
+    "esp32",
+    "touch-panel",
+    "guition",
+    "smart-home"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
