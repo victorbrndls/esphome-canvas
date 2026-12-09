@@ -10,6 +10,7 @@ import {
   GEOMETRY_TOKENS,
   INTERACTION_TOKENS,
   INTER_FONT_TOKENS,
+  LIGHT_RGB_PRESETS,
   MDI_FONT_TOKENS,
   MdiFontToken,
   THEME_PALETTES,
@@ -150,6 +151,8 @@ const STYLE_IDS = {
   amberPill: 'style_amber_pill',
   skyPill: 'style_sky_pill',
   indigoPill: 'style_indigo_pill',
+  emeraldPill: 'style_emerald_pill',
+  rosePill: 'style_rose_pill',
   sliderTrack: 'style_slider_track',
   modalCard: 'style_modal_card',
 } as const;
@@ -222,6 +225,20 @@ interface TileWidgetIds {
   btnOpenId?: string;
   btnStopId?: string;
   btnCloseId?: string;
+  arcId?: string;
+  gaugeBarId?: string;
+  btnTempDownId?: string;
+  btnTempUpId?: string;
+  modeBtnIds?: Array<{ mode: string; btnId: string }>;
+  btnOscId?: string;
+  btnPresetId?: string;
+  btnPresetLblId?: string;
+  btnPrevId?: string;
+  btnPlayId?: string;
+  btnPlayLblId?: string;
+  btnNextId?: string;
+  btnMuteId?: string;
+  btnMuteLblId?: string;
   primaryContent: TileSlotContent;
   subtitleContent: TileSlotContent;
   badgeContent: TileSlotContent;
@@ -282,13 +299,38 @@ interface EntitySubscription {
   entityId: string;
   stateSensorId: string;
   hasDimmer: boolean;
+  hasColorTemp: boolean;
   brightnessGlobalId?: string;
   lightOnGlobalId?: string;
   hasBrightnessGlobalId?: string;
   brightnessSensorId?: string;
+  colorTempGlobalId?: string;
+  colorTempSensorId?: string;
   hasPositionedCover: boolean;
   coverPosGlobalId?: string;
   coverPosSensorId?: string;
+  hasClimate: boolean;
+  climateCurrTempGlobalId?: string;
+  climateTargetTempGlobalId?: string;
+  climateModeGlobalId?: string;
+  climateCurrTempSensorId?: string;
+  climateTargetTempSensorId?: string;
+  hasFan: boolean;
+  fanOnGlobalId?: string;
+  fanPctGlobalId?: string;
+  fanOscGlobalId?: string;
+  fanPresetGlobalId?: string;
+  fanPctSensorId?: string;
+  fanOscSensorId?: string;
+  fanPresetSensorId?: string;
+  hasLock: boolean;
+  lockStateGlobalId?: string;
+  hasMedia: boolean;
+  mediaPlayingGlobalId?: string;
+  mediaVolGlobalId?: string;
+  mediaMutedGlobalId?: string;
+  mediaTitleSensorId?: string;
+  mediaVolSensorId?: string;
   tracksTimestamps: boolean;
   isOfflineExpr: string;
   hasStateGlobalId?: string;
@@ -553,12 +595,60 @@ function collectProjectFontsAndGlyphs(
     MDI_FONT_TOKENS.sm.id, // dimmer modal close icon
     MDI_FONT_TOKENS.xl.id, // dimmer modal header icon
   ]);
+  const hasClimateTiles = allTiles.some((t) => t.type === 'climate');
+  if (hasClimateTiles) {
+    addEntry(resolveMdiEntry('mdi:thermostat'));
+    addEntry(resolveMdiEntry('mdi:fire'));
+    addEntry(resolveMdiEntry('mdi:snowflake'));
+    addEntry(resolveMdiEntry('mdi:autorenew'));
+    addEntry(resolveMdiEntry('mdi:power'));
+    addEntry(resolveMdiEntry('mdi:water-percent'));
+    addEntry(resolveMdiEntry('mdi:fan'));
+    addEntry(resolveMdiEntry('mdi:plus'));
+    addEntry(resolveMdiEntry('mdi:minus'));
+    usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.sm.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.xl.id);
+  }
+  if (allTiles.some((t) => t.options?.safetyMode === 'pin' || t.type === 'lock')) {
+    addEntry(resolveMdiEntry('mdi:lock'));
+    addEntry(resolveMdiEntry('mdi:lock-open-variant-outline'));
+    addEntry(resolveMdiEntry('mdi:backspace-outline'));
+    usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.sm.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.xl.id);
+  }
+  if (allTiles.some((t) => t.type === 'fan')) {
+    addEntry(resolveMdiEntry('mdi:fan'));
+    addEntry(resolveMdiEntry('mdi:fan-off'));
+    addEntry(resolveMdiEntry('mdi:swap-horizontal'));
+    usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.md.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.lg.id);
+  }
+  if (allTiles.some((t) => t.type === 'media')) {
+    addEntry(resolveMdiEntry('mdi:play'));
+    addEntry(resolveMdiEntry('mdi:pause'));
+    addEntry(resolveMdiEntry('mdi:skip-previous'));
+    addEntry(resolveMdiEntry('mdi:skip-next'));
+    addEntry(resolveMdiEntry('mdi:volume-high'));
+    addEntry(resolveMdiEntry('mdi:volume-off'));
+    usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.sm.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.md.id);
+    usedMdiFontIds.add(MDI_FONT_TOKENS.lg.id);
+  }
   for (const tw of tileWidgetList) {
     usedMdiFontIds.add(tw.iconFontId);
   }
 
   if (project.showHeader) {
     const headerConfig = resolveHeaderConfig(project);
+    if (project.pages.length > 1) {
+      addEntry(resolveMdiEntry('mdi:chevron-left'));
+      addEntry(resolveMdiEntry('mdi:chevron-right'));
+      usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+    }
     if (headerConfig.apiStatusMode === 'warn_offline') {
       addEntry(resolveMdiEntry('mdi:lan-disconnect'));
       usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
@@ -684,6 +774,18 @@ function buildStyleDefinitionsLines(theme: ThemeMode): string[] {
     '      border_width: 0',
     `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
     `      text_color: ${toLvglHex(p.indigo.text)}`,
+    `    - id: ${STYLE_IDS.emeraldPill}`,
+    `      bg_color: ${toLvglHex(p.emerald.softBg)}`,
+    '      bg_opa: COVER',
+    '      border_width: 0',
+    `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
+    `      text_color: ${toLvglHex(p.emerald.text)}`,
+    `    - id: ${STYLE_IDS.rosePill}`,
+    `      bg_color: ${toLvglHex(p.rose.softBg)}`,
+    '      bg_opa: COVER',
+    '      border_width: 0',
+    `      radius: ${GEOMETRY_TOKENS.badgeRadiusPx}`,
+    `      text_color: ${toLvglHex(p.rose.text)}`,
     `    - id: ${STYLE_IDS.sliderTrack}`,
     `      bg_color: ${toLvglHex(p.sliderTrackBg)}`,
     '      bg_opa: COVER',
@@ -699,12 +801,602 @@ function buildStyleDefinitionsLines(theme: ThemeMode): string[] {
   ];
 }
 
-function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): string[] {
+function getClimateLvglModeMeta(mode: string): {
+  mode: string;
+  label: string;
+  upperLabel: string;
+  pillStyle: string;
+  accentKey: 'amber' | 'sky' | 'emerald' | 'indigo';
+  iconId: string;
+} {
+  switch (mode.toLowerCase()) {
+    case 'heat':
+      return {
+        mode: 'heat',
+        label: 'Heat',
+        upperLabel: 'HEAT',
+        pillStyle: STYLE_IDS.amberPill,
+        accentKey: 'amber',
+        iconId: 'mdi:fire',
+      };
+    case 'cool':
+      return {
+        mode: 'cool',
+        label: 'Cool',
+        upperLabel: 'COOL',
+        pillStyle: STYLE_IDS.skyPill,
+        accentKey: 'sky',
+        iconId: 'mdi:snowflake',
+      };
+    case 'auto':
+    case 'heat_cool':
+      return {
+        mode: mode.toLowerCase(),
+        label: 'Auto',
+        upperLabel: 'AUTO',
+        pillStyle: STYLE_IDS.emeraldPill,
+        accentKey: 'emerald',
+        iconId: 'mdi:autorenew',
+      };
+    case 'dry':
+      return {
+        mode: 'dry',
+        label: 'Dry',
+        upperLabel: 'DRY',
+        pillStyle: STYLE_IDS.amberPill,
+        accentKey: 'amber',
+        iconId: 'mdi:water-percent',
+      };
+    case 'fan_only':
+      return {
+        mode: 'fan_only',
+        label: 'Fan',
+        upperLabel: 'FAN',
+        pillStyle: STYLE_IDS.skyPill,
+        accentKey: 'sky',
+        iconId: 'mdi:fan',
+      };
+    default:
+      return {
+        mode: 'off',
+        label: 'Off',
+        upperLabel: 'OFF',
+        pillStyle: STYLE_IDS.indigoPill,
+        accentKey: 'indigo',
+        iconId: 'mdi:power',
+      };
+  }
+}
+
+const CLIMATE_MODAL_MODES = ['heat', 'cool', 'auto', 'off'] as const;
+
+function buildClimateModalWidgets(geometry: CanvasGeometry, theme: ThemeMode): string[] {
+  const p = THEME_PALETTES[theme];
+  const thermGlyph = formatLvglGlyph(resolveMdiEntry('mdi:thermostat').codepoint);
+  const closeGlyph = formatLvglGlyph(resolveMdiEntry('mdi:close').codepoint);
+  const minusGlyph = formatLvglGlyph(resolveMdiEntry('mdi:minus').codepoint);
+  const plusGlyph = formatLvglGlyph(resolveMdiEntry('mdi:plus').codepoint);
+  const innerWidth = GEOMETRY_TOKENS.modalWidthPx - GEOMETRY_TOKENS.modalPadPx * 2;
+  const modeGap = 6;
+  const modeWidth = Math.floor((innerWidth - modeGap * 3) / 4);
+
+  const buildStepActions = (sign: -1 | 1): string[] => [
+    '                        - lambda: |-',
+    `                            int next = id(active_climate_target_tenths) + (${sign}) * id(active_climate_step_tenths);`,
+    '                            if (next < id(active_climate_min_tenths)) next = id(active_climate_min_tenths);',
+    '                            if (next > id(active_climate_max_tenths)) next = id(active_climate_max_tenths);',
+    '                            id(active_climate_target_tenths) = next;',
+    '                        - lvgl.arc.update:',
+    '                            id: climate_modal_arc',
+    "                            value: !lambda 'return id(active_climate_target_tenths);'",
+    '                        - lvgl.label.update:',
+    '                            id: climate_modal_target_lbl',
+    '                            text: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(active_climate_target_tenths) / 10.0f); return std::string(buf) + "°";\'',
+    '                        - if:',
+    '                            condition:',
+    "                              lambda: 'return !id(active_climate_entity).empty();'",
+    '                            then:',
+    '                              - homeassistant.action:',
+    '                                  action: climate.set_temperature',
+    '                                  data:',
+    "                                    entity_id: !lambda 'return id(active_climate_entity);'",
+    '                                    temperature: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(active_climate_target_tenths) / 10.0f); return std::string(buf);\'',
+  ];
+
+  const lines: string[] = [
+    '      - obj:',
+    '          id: climate_modal_backdrop',
+    '          x: 0',
+    '          y: 0',
+    `          width: ${geometry.screenWidth}`,
+    `          height: ${geometry.screenHeight}`,
+    `          bg_color: ${toLvglHex(p.modalBackdropHex)}`,
+    `          bg_opa: ${p.modalBackdropOpaPct}%`,
+    '          border_width: 0',
+    '          radius: 0',
+    '          scrollable: false',
+    '          clickable: true',
+    '          hidden: true',
+    '          on_short_click:',
+    '            - lvgl.widget.hide: climate_modal_backdrop',
+    '          widgets:',
+    '            - obj:',
+    '                id: climate_modal_overlay',
+    `                width: ${GEOMETRY_TOKENS.modalWidthPx}`,
+    '                height: 300',
+    '                align: CENTER',
+    `                styles: ${STYLE_IDS.modalCard}`,
+    '                scrollable: false',
+    '                clickable: true',
+    '                widgets:',
+    '                  - obj:',
+    '                      id: climate_modal_icon_box',
+    '                      align: TOP_LEFT',
+    `                      width: ${GEOMETRY_TOKENS.iconBoxWidePx}`,
+    `                      height: ${GEOMETRY_TOKENS.iconBoxWidePx}`,
+    `                      styles: ${STYLE_IDS.amberPill}`,
+    '                      clickable: false',
+    '                      scrollable: false',
+    '                      widgets:',
+    '                        - label:',
+    '                            id: climate_modal_icon_lbl',
+    '                            align: CENTER',
+    `                            text: "${thermGlyph}"`,
+    `                            text_font: ${MDI_FONT_TOKENS.xl.id}`,
+    '                  - label:',
+    '                      id: climate_modal_title_lbl',
+    '                      align: TOP_LEFT',
+    '                      x: 42',
+    '                      y: 0',
+    `                      width: ${innerWidth - 78}`,
+    '                      long_mode: DOT',
+    '                      text: "Thermostat"',
+    `                      text_font: ${INTER_FONT_TOKENS.modalTitle.id}`,
+    `                      styles: ${STYLE_IDS.textPrimary}`,
+    '                  - label:',
+    '                      id: climate_modal_curr_lbl',
+    '                      align: TOP_LEFT',
+    '                      x: 42',
+    '                      y: 18',
+    '                      text: "Now 21.5°"',
+    `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+    `                      styles: ${STYLE_IDS.textMuted}`,
+    '                  - button:',
+    '                      id: climate_modal_close_btn',
+    '                      align: TOP_RIGHT',
+    '                      width: 28',
+    '                      height: 28',
+    `                      styles: ${STYLE_IDS.subpill}`,
+    '                      pressed:',
+    `                        styles: ${STYLE_IDS.subpillPressed}`,
+    '                      on_short_click:',
+    '                        - lvgl.widget.hide: climate_modal_backdrop',
+    '                      widgets:',
+    '                        - label:',
+    '                            align: CENTER',
+    `                            text: "${closeGlyph}"`,
+    `                            text_font: ${MDI_FONT_TOKENS.sm.id}`,
+    '                  - button:',
+    '                      id: climate_modal_minus_btn',
+    '                      align: TOP_LEFT',
+    '                      x: 6',
+    '                      y: 86',
+    '                      width: 34',
+    '                      height: 34',
+    `                      styles: ${STYLE_IDS.subpill}`,
+    '                      pressed:',
+    `                        styles: ${STYLE_IDS.subpillPressed}`,
+    '                      on_short_click:',
+    ...buildStepActions(-1),
+    '                      widgets:',
+    '                        - label:',
+    '                            align: CENTER',
+    `                            text: "${minusGlyph}"`,
+    `                            text_font: ${MDI_FONT_TOKENS.sm.id}`,
+    '                  - arc:',
+    '                      id: climate_modal_arc',
+    '                      align: TOP_MID',
+    '                      y: 42',
+    '                      width: 122',
+    '                      height: 122',
+    '                      start_angle: 135',
+    '                      end_angle: 45',
+    '                      rotation: 0',
+    '                      min_value: 160',
+    '                      max_value: 300',
+    '                      value: 215',
+    '                      adjustable: true',
+    `                      arc_width: ${GEOMETRY_TOKENS.arcTrackWidthPx}`,
+    `                      arc_color: ${toLvglHex(p.sliderTrackBg)}`,
+    '                      indicator:',
+    `                        arc_width: ${GEOMETRY_TOKENS.arcTrackWidthPx}`,
+    `                        arc_color: ${toLvglHex(p.amber.solid)}`,
+    '                      knob:',
+    `                        bg_color: ${toLvglHex(p.sliderKnobBg)}`,
+    `                        border_color: ${toLvglHex(p.amber.solid)}`,
+    '                        border_width: 2',
+    '                        radius: 100',
+    '                      on_value:',
+    '                        - lambda: |-',
+    '                            id(active_climate_target_tenths) = (int) roundf(x);',
+    '                        - lvgl.label.update:',
+    '                            id: climate_modal_target_lbl',
+    '                            text: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", x / 10.0f); return std::string(buf) + "°";\'',
+    '                      on_release:',
+    '                        - if:',
+    '                            condition:',
+    "                              lambda: 'return !id(active_climate_entity).empty();'",
+    '                            then:',
+    '                              - homeassistant.action:',
+    '                                  action: climate.set_temperature',
+    '                                  data:',
+    "                                    entity_id: !lambda 'return id(active_climate_entity);'",
+    '                                    temperature: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(active_climate_target_tenths) / 10.0f); return std::string(buf);\'',
+    '                  - label:',
+    '                      id: climate_modal_target_lbl',
+    '                      align: TOP_MID',
+    '                      y: 86',
+    '                      text: "21.5°"',
+    `                      text_font: ${INTER_FONT_TOKENS.sensorValue.id}`,
+    `                      styles: ${STYLE_IDS.textPrimary}`,
+    '                  - label:',
+    '                      align: TOP_MID',
+    '                      y: 112',
+    '                      text: "Target"',
+    `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+    `                      styles: ${STYLE_IDS.textMuted}`,
+    '                  - button:',
+    '                      id: climate_modal_plus_btn',
+    '                      align: TOP_RIGHT',
+    '                      x: -6',
+    '                      y: 86',
+    '                      width: 34',
+    '                      height: 34',
+    `                      styles: ${STYLE_IDS.subpill}`,
+    '                      pressed:',
+    `                        styles: ${STYLE_IDS.subpillPressed}`,
+    '                      on_short_click:',
+    ...buildStepActions(1),
+    '                      widgets:',
+    '                        - label:',
+    '                            align: CENTER',
+    `                            text: "${plusGlyph}"`,
+    `                            text_font: ${MDI_FONT_TOKENS.sm.id}`,
+  ];
+
+  for (let i = 0; i < CLIMATE_MODAL_MODES.length; i += 1) {
+    const mode = CLIMATE_MODAL_MODES[i];
+    const meta = getClimateLvglModeMeta(mode);
+    const glyph = formatLvglGlyph(resolveMdiEntry(meta.iconId).codepoint);
+    const xOffset = i * (modeWidth + modeGap);
+    lines.push(
+      '                  - button:',
+      `                      id: climate_modal_mode_${mode}_btn`,
+      '                      align: BOTTOM_LEFT',
+      `                      x: ${xOffset}`,
+      '                      y: 0',
+      `                      width: ${modeWidth}`,
+      '                      height: 38',
+      `                      styles: ${STYLE_IDS.subpill}`,
+      '                      checked:',
+      `                        styles: ${meta.pillStyle}`,
+      '                      pressed:',
+      `                        styles: ${STYLE_IDS.subpillPressed}`,
+      '                      on_short_click:',
+      ...CLIMATE_MODAL_MODES.map((m) => [
+        '                        - lvgl.widget.update:',
+        `                            id: climate_modal_mode_${m}_btn`,
+        '                            state:',
+        `                              checked: ${m === mode ? 'true' : 'false'}`,
+      ]).flat(),
+      '                        - if:',
+      '                            condition:',
+      "                              lambda: 'return !id(active_climate_entity).empty();'",
+      '                            then:',
+      '                              - homeassistant.action:',
+      '                                  action: climate.set_hvac_mode',
+      '                                  data:',
+      "                                    entity_id: !lambda 'return id(active_climate_entity);'",
+      `                                    hvac_mode: "${mode}"`,
+      '                      widgets:',
+      '                        - label:',
+      '                            align: TOP_MID',
+      '                            y: 3',
+      `                            text: "${glyph}"`,
+      `                            text_font: ${MDI_FONT_TOKENS.xs.id}`,
+      '                        - label:',
+      '                            align: BOTTOM_MID',
+      '                            y: -2',
+      `                            text: "${meta.label}"`,
+      `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+    );
+  }
+
+  return lines;
+}
+
+function buildPinModalWidgets(geometry: CanvasGeometry, theme: ThemeMode): string[] {
+  const p = THEME_PALETTES[theme];
+  const lockGlyph = formatLvglGlyph(resolveMdiEntry('mdi:lock').codepoint);
+  const closeGlyph = formatLvglGlyph(resolveMdiEntry('mdi:close').codepoint);
+  const backGlyph = formatLvglGlyph(resolveMdiEntry('mdi:backspace-outline').codepoint);
+  const innerWidth = GEOMETRY_TOKENS.modalWidthPx - GEOMETRY_TOKENS.modalPadPx * 2;
+  const keyGap = 6;
+  const keyWidth = Math.floor((innerWidth - keyGap * 2) / 3);
+  const keyHeight = 36;
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const;
+
+  const lines: string[] = [
+    '      - obj:',
+    '          id: pin_modal_backdrop',
+    '          x: 0',
+    '          y: 0',
+    `          width: ${geometry.screenWidth}`,
+    `          height: ${geometry.screenHeight}`,
+    `          bg_color: ${toLvglHex(p.modalBackdropHex)}`,
+    `          bg_opa: ${p.modalBackdropOpaPct}%`,
+    '          border_width: 0',
+    '          radius: 0',
+    '          scrollable: false',
+    '          clickable: true',
+    '          hidden: true',
+    '          on_short_click:',
+    "            - lambda: 'id(pin_entry_buffer) = \"\";'",
+    '            - lvgl.widget.hide: pin_modal_backdrop',
+    '          widgets:',
+    '            - obj:',
+    '                id: pin_modal_overlay',
+    `                width: ${GEOMETRY_TOKENS.modalWidthPx}`,
+    '                height: 298',
+    '                align: CENTER',
+    `                styles: ${STYLE_IDS.modalCard}`,
+    '                scrollable: false',
+    '                clickable: true',
+    '                widgets:',
+    '                  - obj:',
+    '                      id: pin_modal_icon_box',
+    '                      align: TOP_LEFT',
+    `                      width: ${GEOMETRY_TOKENS.iconBoxWidePx}`,
+    `                      height: ${GEOMETRY_TOKENS.iconBoxWidePx}`,
+    `                      styles: ${STYLE_IDS.skyPill}`,
+    '                      clickable: false',
+    '                      scrollable: false',
+    '                      widgets:',
+    '                        - label:',
+    '                            align: CENTER',
+    `                            text: "${lockGlyph}"`,
+    `                            text_font: ${MDI_FONT_TOKENS.xl.id}`,
+    '                  - label:',
+    '                      id: pin_modal_title_lbl',
+    '                      align: TOP_LEFT',
+    '                      x: 42',
+    '                      y: 0',
+    `                      width: ${innerWidth - 78}`,
+    '                      long_mode: DOT',
+    '                      text: "Security PIN"',
+    `                      text_font: ${INTER_FONT_TOKENS.modalTitle.id}`,
+    `                      styles: ${STYLE_IDS.textPrimary}`,
+    '                  - label:',
+    '                      id: pin_modal_sub_lbl',
+    '                      align: TOP_LEFT',
+    '                      x: 42',
+    '                      y: 18',
+    '                      text: "Enter PIN"',
+    `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+    `                      styles: ${STYLE_IDS.textMuted}`,
+    '                  - button:',
+    '                      id: pin_modal_close_btn',
+    '                      align: TOP_RIGHT',
+    '                      width: 28',
+    '                      height: 28',
+    `                      styles: ${STYLE_IDS.subpill}`,
+    '                      pressed:',
+    `                        styles: ${STYLE_IDS.subpillPressed}`,
+    '                      on_short_click:',
+    "                        - lambda: 'id(pin_entry_buffer) = \"\";'",
+    '                        - lvgl.widget.hide: pin_modal_backdrop',
+    '                      widgets:',
+    '                        - label:',
+    '                            align: CENTER',
+    `                            text: "${closeGlyph}"`,
+    `                            text_font: ${MDI_FONT_TOKENS.sm.id}`,
+  ];
+
+  const dotGap = 14;
+  const dotsStartX = Math.floor((innerWidth - (4 * 12 + 3 * dotGap)) / 2);
+  for (let d = 0; d < 4; d += 1) {
+    lines.push(
+      '                  - obj:',
+      `                      id: pin_modal_dot_${d}`,
+      '                      align: TOP_LEFT',
+      `                      x: ${dotsStartX + d * (12 + dotGap)}`,
+      '                      y: 48',
+      '                      width: 12',
+      '                      height: 12',
+      `                      bg_color: ${toLvglHex(p.subPillBg)}`,
+      '                      bg_opa: COVER',
+      '                      border_width: 1',
+      `                      border_color: ${toLvglHex(p.tileBorder)}`,
+      '                      radius: 999',
+      '                      clickable: false',
+      '                      scrollable: false'
+    );
+  }
+
+  for (let idx = 0; idx < keys.length; idx += 1) {
+    const k = keys[idx];
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const xOffset = col * (keyWidth + keyGap);
+    const yOffset = 74 + row * (keyHeight + keyGap);
+
+    if (k === 'clear') {
+      lines.push(
+        '                  - button:',
+        `                      id: pin_modal_clear_btn`,
+        '                      align: TOP_LEFT',
+        `                      x: ${xOffset}`,
+        `                      y: ${yOffset}`,
+        `                      width: ${keyWidth}`,
+        `                      height: ${keyHeight}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        '                      on_short_click:',
+        "                        - lambda: 'id(pin_entry_buffer) = \"\";'",
+        '                        - lvgl.label.update:',
+        '                            id: pin_modal_sub_lbl',
+        '                            text: "Enter PIN"',
+        ...[0, 1, 2, 3].map((d) => [
+          '                        - lvgl.widget.update:',
+          `                            id: pin_modal_dot_${d}`,
+          `                            bg_color: ${toLvglHex(p.subPillBg)}`,
+        ]).flat(),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        '                            text: "Clear"',
+        `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+      );
+    } else if (k === 'back') {
+      lines.push(
+        '                  - button:',
+        `                      id: pin_modal_back_btn`,
+        '                      align: TOP_LEFT',
+        `                      x: ${xOffset}`,
+        `                      y: ${yOffset}`,
+        `                      width: ${keyWidth}`,
+        `                      height: ${keyHeight}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        '                      on_short_click:',
+        '                        - lambda: |-',
+        '                            if (!id(pin_entry_buffer).empty()) {',
+        '                              id(pin_entry_buffer).pop_back();',
+        '                            }',
+        ...[0, 1, 2, 3].map((d) => [
+          '                        - lvgl.widget.update:',
+          `                            id: pin_modal_dot_${d}`,
+          `                            bg_color: !lambda 'return ((int) id(pin_entry_buffer).size() > ${d}) ? lv_color_hex(${toLvglHex(p.sky.solid)}) : lv_color_hex(${toLvglHex(p.subPillBg)});'`,
+        ]).flat(),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        `                            text: "${backGlyph}"`,
+        `                            text_font: ${MDI_FONT_TOKENS.sm.id}`
+      );
+    } else {
+      lines.push(
+        '                  - button:',
+        '                      align: TOP_LEFT',
+        `                      x: ${xOffset}`,
+        `                      y: ${yOffset}`,
+        `                      width: ${keyWidth}`,
+        `                      height: ${keyHeight}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        '                      on_short_click:',
+        '                        - lambda: |-',
+        '                            if (id(pin_entry_buffer).size() < 4) {',
+        `                              id(pin_entry_buffer) += "${k}";`,
+        '                            }',
+        ...[0, 1, 2, 3].map((d) => [
+          '                        - lvgl.widget.update:',
+          `                            id: pin_modal_dot_${d}`,
+          `                            bg_color: !lambda 'return ((int) id(pin_entry_buffer).size() > ${d}) ? lv_color_hex(${toLvglHex(p.sky.solid)}) : lv_color_hex(${toLvglHex(p.subPillBg)});'`,
+        ]).flat(),
+        '                        - if:',
+        '                            condition:',
+        "                              lambda: 'return id(pin_entry_buffer).size() >= 4;'",
+        '                            then:',
+        '                              - if:',
+        '                                  condition:',
+        '                                    lambda: \'return id(pin_entry_buffer) == "${panel_pin}";\'',
+        '                                  then:',
+        "                                    - lambda: 'id(pin_entry_buffer) = \"\";'",
+        '                                    - lvgl.widget.hide: pin_modal_backdrop',
+        ...[0, 1, 2, 3].map((d) => [
+          '                                    - lvgl.widget.update:',
+          `                                        id: pin_modal_dot_${d}`,
+          `                                        bg_color: ${toLvglHex(p.subPillBg)}`,
+        ]).flat(),
+        '                                    - if:',
+        '                                        condition:',
+        '                                          lambda: \'return id(pin_target_action) == "lock.unlock";\'',
+        '                                        then:',
+        '                                          - homeassistant.action:',
+        '                                              action: lock.unlock',
+        '                                              data:',
+        "                                                entity_id: !lambda 'return id(pin_target_entity);'",
+        '                                    - if:',
+        '                                        condition:',
+        '                                          lambda: \'return id(pin_target_action) == "lock.lock";\'',
+        '                                        then:',
+        '                                          - homeassistant.action:',
+        '                                              action: lock.lock',
+        '                                              data:',
+        "                                                entity_id: !lambda 'return id(pin_target_entity);'",
+        '                                    - if:',
+        '                                        condition:',
+        '                                          lambda: \'return id(pin_target_action) == "cover.open_cover";\'',
+        '                                        then:',
+        '                                          - homeassistant.action:',
+        '                                              action: cover.open_cover',
+        '                                              data:',
+        "                                                entity_id: !lambda 'return id(pin_target_entity);'",
+        '                                    - if:',
+        '                                        condition:',
+        '                                          lambda: \'return id(pin_target_action) == "cover.close_cover";\'',
+        '                                        then:',
+        '                                          - homeassistant.action:',
+        '                                              action: cover.close_cover',
+        '                                              data:',
+        "                                                entity_id: !lambda 'return id(pin_target_entity);'",
+        '                                  else:',
+        "                                    - lambda: 'id(pin_entry_buffer) = \"\";'",
+        '                                    - lvgl.label.update:',
+        '                                        id: pin_modal_sub_lbl',
+        '                                        text: "Wrong PIN"',
+        ...[0, 1, 2, 3].map((d) => [
+          '                                    - lvgl.widget.update:',
+          `                                        id: pin_modal_dot_${d}`,
+          `                                        bg_color: ${toLvglHex(p.rose.solid)}`,
+        ]).flat(),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        `                            text: "${k}"`,
+        `                            text_font: ${INTER_FONT_TOKENS.labelWide.id}`
+      );
+    }
+  }
+
+  return lines;
+}
+
+function buildTopLayerDimmerModal(
+  geometry: CanvasGeometry,
+  theme: ThemeMode,
+  options?: {
+    hasClimateModal?: boolean;
+    hasDimmerColorTemp?: boolean;
+    hasDimmerRgb?: boolean;
+    hasPinModal?: boolean;
+  }
+): string[] {
   const p = THEME_PALETTES[theme];
   const brightGlyph = formatLvglGlyph(resolveMdiEntry('mdi:brightness-6').codepoint);
   const closeGlyph = formatLvglGlyph(resolveMdiEntry('mdi:close').codepoint);
   const innerWidth = GEOMETRY_TOKENS.modalWidthPx - GEOMETRY_TOKENS.modalPadPx * 2;
   const presets = [25, 50, 75, 100];
+  const hasCt = Boolean(options?.hasDimmerColorTemp);
+  const hasRgb = Boolean(options?.hasDimmerRgb);
+  const hasExtendedDimmer = hasCt || hasRgb;
+  const initialOverlayHeight = hasExtendedDimmer
+    ? 224 + (hasCt ? 64 : 0) + (hasRgb ? 58 : 0)
+    : 224;
 
   const lines: string[] = [
     '  top_layer:',
@@ -728,7 +1420,7 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): s
     '            - obj:',
     '                id: dimmer_modal_overlay',
     `                width: ${GEOMETRY_TOKENS.modalWidthPx}`,
-    '                height: 224',
+    `                height: ${initialOverlayHeight}`,
     '                align: CENTER',
     `                styles: ${STYLE_IDS.modalCard}`,
     '                scrollable: false',
@@ -855,9 +1547,9 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): s
     const xOffset = i * (presetWidth + presetGap);
     lines.push(
       '                  - button:',
-      '                      align: BOTTOM_LEFT',
+      hasExtendedDimmer ? '                      align: TOP_LEFT' : '                      align: BOTTOM_LEFT',
       `                      x: ${xOffset}`,
-      '                      y: 0',
+      hasExtendedDimmer ? '                      y: 134' : '                      y: 0',
       `                      width: ${presetWidth}`,
       '                      height: 28',
       `                      styles: ${STYLE_IDS.subpill}`,
@@ -887,6 +1579,133 @@ function buildTopLayerDimmerModal(geometry: CanvasGeometry, theme: ThemeMode): s
     );
   }
 
+  if (hasCt) {
+    lines.push(
+      '                  - obj:',
+      '                      id: dimmer_modal_ct_group',
+      '                      align: TOP_LEFT',
+      '                      y: 170',
+      `                      width: ${innerWidth}`,
+      '                      height: 54',
+      '                      bg_opa: TRANSP',
+      '                      border_width: 0',
+      '                      pad_all: 0',
+      '                      scrollable: false',
+      '                      clickable: false',
+      '                      widgets:',
+      '                        - label:',
+      '                            align: TOP_LEFT',
+      '                            text: "Color Temp"',
+      `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
+      `                            styles: ${STYLE_IDS.textMuted}`,
+      '                        - label:',
+      '                            id: dimmer_modal_ct_val_lbl',
+      '                            align: TOP_RIGHT',
+      '                            text: "3200K"',
+      `                            text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
+      `                            styles: ${STYLE_IDS.textPrimary}`,
+      '                        - slider:',
+      '                            id: dimmer_modal_ct_slider',
+      '                            align: TOP_MID',
+      '                            y: 22',
+      `                            width: ${innerWidth}`,
+      '                            height: 12',
+      `                            ext_click_area: ${GEOMETRY_TOKENS.sliderExtClickModalPx}`,
+      '                            adv_hittest: false',
+      '                            min_value: 2000',
+      '                            max_value: 6500',
+      '                            value: 3200',
+      `                            styles: ${STYLE_IDS.sliderTrack}`,
+      '                            indicator:',
+      `                              bg_color: ${toLvglHex(p.amber.solid)}`,
+      '                              bg_opa: COVER',
+      `                              radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+      '                            knob:',
+      `                              bg_color: ${toLvglHex(p.sliderKnobBg)}`,
+      '                              bg_opa: COVER',
+      `                              border_color: ${toLvglHex(p.amber.solid)}`,
+      '                              border_width: 2',
+      `                              radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+      '                              pad_all: 2',
+      '                            on_value:',
+      '                              - lambda: |-',
+      '                                  id(active_dimmer_kelvin) = (int) roundf(x);',
+      '                              - lvgl.label.update:',
+      '                                  id: dimmer_modal_ct_val_lbl',
+      '                                  text: !lambda \'return std::to_string((int) roundf(x)) + "K";\'',
+      '                            on_release:',
+      '                              - if:',
+      '                                  condition:',
+      "                                    lambda: 'return !id(active_dimmer_entity).empty();'",
+      '                                  then:',
+      '                                    - homeassistant.action:',
+      '                                        action: light.turn_on',
+      '                                        data:',
+      "                                          entity_id: !lambda 'return id(active_dimmer_entity);'",
+      "                                          color_temp_kelvin: !lambda 'return std::to_string((int) roundf(x));'"
+    );
+  }
+
+  if (hasRgb) {
+    const rgbY = hasCt ? 232 : 170;
+    const rgbGap = 6;
+    const swatchW = Math.floor((innerWidth - rgbGap * (LIGHT_RGB_PRESETS.length - 1)) / LIGHT_RGB_PRESETS.length);
+    lines.push(
+      '                  - obj:',
+      '                      id: dimmer_modal_rgb_group',
+      '                      align: TOP_LEFT',
+      `                      y: ${rgbY}`,
+      `                      width: ${innerWidth}`,
+      '                      height: 50',
+      '                      bg_opa: TRANSP',
+      '                      border_width: 0',
+      '                      pad_all: 0',
+      '                      scrollable: false',
+      '                      clickable: false',
+      '                      widgets:',
+      '                        - label:',
+      '                            align: TOP_LEFT',
+      '                            text: "Color"',
+      `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
+      `                            styles: ${STYLE_IDS.textMuted}`
+    );
+    for (let i = 0; i < LIGHT_RGB_PRESETS.length; i += 1) {
+      const swatch = LIGHT_RGB_PRESETS[i];
+      const xOffset = i * (swatchW + rgbGap);
+      lines.push(
+        '                        - button:',
+        '                            align: TOP_LEFT',
+        `                            x: ${xOffset}`,
+        '                            y: 20',
+        `                            width: ${swatchW}`,
+        '                            height: 24',
+        `                            bg_color: ${toLvglHex(swatch.hex)}`,
+        '                            bg_opa: COVER',
+        `                            border_color: ${toLvglHex(p.tileBorder)}`,
+        '                            border_width: 1',
+        '                            radius: 999',
+        '                            on_short_click:',
+        '                              - if:',
+        '                                  condition:',
+        "                                    lambda: 'return !id(active_dimmer_entity).empty();'",
+        '                                  then:',
+        '                                    - homeassistant.action:',
+        '                                        action: light.turn_on',
+        '                                        data:',
+        "                                          entity_id: !lambda 'return id(active_dimmer_entity);'",
+        '                                        data_template:',
+        `                                          rgb_color: "{{ [${swatch.rgb[0]}, ${swatch.rgb[1]}, ${swatch.rgb[2]}] }}"`
+      );
+    }
+  }
+
+  if (options?.hasClimateModal) {
+    lines.push(...buildClimateModalWidgets(geometry, theme));
+  }
+  if (options?.hasPinModal) {
+    lines.push(...buildPinModalWidgets(geometry, theme));
+  }
+
   return lines;
 }
 
@@ -894,7 +1713,16 @@ function buildTileWidgetLines(
   tw: TileWidgetIds,
   geometry: CanvasGeometry,
   theme: ThemeMode,
-  entitySub?: EntitySubscription
+  entitySub?: EntitySubscription,
+  multiPageCtx?: {
+    hasMultiplePages: boolean;
+    pageIdMap: ReadonlyMap<string, string>;
+    pageNameMap: ReadonlyMap<string, string>;
+    firstLvglPageId: string;
+    secondPageName?: string;
+    projectHasDimmerColorTemp?: boolean;
+    projectHasDimmerRgb?: boolean;
+  }
 ): string[] {
   const { tile, isCompact, normalGlyph, iconFontId, labelFontId, padAll, iconBoxSize } =
     tw;
@@ -903,7 +1731,23 @@ function buildTileWidgetLines(
   const entityId = tile.entityId?.trim();
   const isToggleOrDimmer = tile.type === 'toggle' || tile.type === 'dimmer';
   const isActionTile = tile.type === 'action';
-  const isClickableCard = isToggleOrDimmer || isActionTile;
+  const isPageNavTile = tile.type === 'page_nav';
+  const isClimateCompact = tile.type === 'climate' && isCompact;
+  const isLockTile = tile.type === 'lock';
+  const isFanCompact = tile.type === 'fan' && isCompact;
+  const isMediaCompact = tile.type === 'media' && isCompact;
+  const isBinaryHighlight =
+    tile.type === 'sensor' &&
+    Boolean(entityId?.startsWith('binary_sensor.')) &&
+    Boolean(tile.options?.highlightActiveAlert);
+  const isClickableCard =
+    isToggleOrDimmer ||
+    isActionTile ||
+    isPageNavTile ||
+    isClimateCompact ||
+    isLockTile ||
+    isFanCompact ||
+    isMediaCompact;
 
   const lines: string[] = [
     `            # Tile ${tile.id} (${tile.type} @ col ${tile.col}, row ${tile.row}, ${tile.colSpan}x${tile.rowSpan}, ${rect.width}x${rect.height}px)`,
@@ -918,10 +1762,11 @@ function buildTileWidgetLines(
     `                pad_all: ${padAll}`,
     '                scrollable: false',
     `                clickable: ${isClickableCard ? 'true' : 'false'}`,
+    ...(isClickableCard && multiPageCtx?.hasMultiplePages ? ['                gesture_bubble: true'] : []),
     `                styles: ${STYLE_IDS.tile}`,
   ];
 
-  if (isToggleOrDimmer) {
+  if (isToggleOrDimmer || isClimateCompact || isLockTile || isFanCompact || isMediaCompact || isBinaryHighlight) {
     lines.push('                checked:');
     lines.push(`                  styles: ${STYLE_IDS.tileActive}`);
   }
@@ -945,14 +1790,26 @@ function buildTileWidgetLines(
     lines.push('                      action: homeassistant.toggle');
     lines.push('                      data:');
     lines.push(`                        entity_id: ${quoteYamlString(entityId)}`);
-    if (isCompact && entitySub?.brightnessGlobalId && entitySub.lightOnGlobalId) {
+    if (
+      (isCompact || tile.options?.supportsColorTemp || tile.options?.supportsRgb) &&
+      entitySub?.brightnessGlobalId &&
+      entitySub.lightOnGlobalId
+    ) {
       const brightId = entitySub.brightnessGlobalId;
       const onId = entitySub.lightOnGlobalId;
       const safeLabel = escapeCppString(tile.label);
+      const tileCt = Boolean(tile.options?.supportsColorTemp);
+      const tileRgb = Boolean(tile.options?.supportsRgb);
+      const minKelvin = tile.options?.minKelvin ?? 2000;
+      const maxKelvin = tile.options?.maxKelvin ?? 6500;
+      const tileOverlayH = 224 + (tileCt ? 64 : 0) + (tileRgb ? 58 : 0);
       lines.push('                on_long_press:');
       lines.push('                  - lambda: |-');
       lines.push(`                      id(active_dimmer_entity) = "${escapeCppString(entityId)}";`);
       lines.push(`                      id(active_dimmer_is_on) = id(${onId});`);
+      if (entitySub.colorTempGlobalId) {
+        lines.push(`                      id(active_dimmer_kelvin) = id(${entitySub.colorTempGlobalId});`);
+      }
       lines.push('                  - lvgl.label.update:');
       lines.push('                      id: dimmer_modal_icon_lbl');
       lines.push(`                      text: "${normalGlyph}"`);
@@ -972,6 +1829,44 @@ function buildTileWidgetLines(
       lines.push('                  - lvgl.slider.update:');
       lines.push('                      id: dimmer_modal_slider');
       lines.push(`                      value: !lambda 'return id(${onId}) ? id(${brightId}) : 0;'`);
+      if (multiPageCtx?.projectHasDimmerColorTemp || multiPageCtx?.projectHasDimmerRgb) {
+        lines.push('                  - lvgl.widget.update:');
+        lines.push('                      id: dimmer_modal_overlay');
+        lines.push(`                      height: ${tileOverlayH}`);
+      }
+      if (multiPageCtx?.projectHasDimmerColorTemp) {
+        if (tileCt) {
+          lines.push('                  - lvgl.widget.show: dimmer_modal_ct_group');
+          lines.push('                  - lvgl.slider.update:');
+          lines.push('                      id: dimmer_modal_ct_slider');
+          lines.push(`                      min_value: ${minKelvin}`);
+          lines.push(`                      max_value: ${maxKelvin}`);
+          lines.push(
+            entitySub.colorTempGlobalId
+              ? `                      value: !lambda 'return id(${entitySub.colorTempGlobalId});'`
+              : '                      value: 3200'
+          );
+          lines.push('                  - lvgl.label.update:');
+          lines.push('                      id: dimmer_modal_ct_val_lbl');
+          lines.push(
+            entitySub.colorTempGlobalId
+              ? `                      text: !lambda 'return std::to_string(id(${entitySub.colorTempGlobalId})) + "K";'`
+              : '                      text: "3200K"'
+          );
+        } else {
+          lines.push('                  - lvgl.widget.hide: dimmer_modal_ct_group');
+        }
+      }
+      if (multiPageCtx?.projectHasDimmerRgb) {
+        if (tileRgb) {
+          lines.push('                  - lvgl.widget.update:');
+          lines.push('                      id: dimmer_modal_rgb_group');
+          lines.push(`                      y: ${tileCt ? 232 : 170}`);
+          lines.push('                  - lvgl.widget.show: dimmer_modal_rgb_group');
+        } else {
+          lines.push('                  - lvgl.widget.hide: dimmer_modal_rgb_group');
+        }
+      }
       lines.push('                  - lvgl.widget.show: dimmer_modal_backdrop');
     }
   } else if (tile.type === 'action' && entityId) {
@@ -1004,6 +1899,157 @@ function buildTileWidgetLines(
         );
       }
     }
+  } else if (tile.type === 'page_nav' && multiPageCtx) {
+    const dir = tile.options?.pageNavDirection ?? 'target';
+    lines.push('                on_short_click:');
+    if (dir === 'next') {
+      lines.push(
+        '                  - lvgl.page.next:',
+        '                      animation: OVER_LEFT',
+        '                      time: 220ms'
+      );
+    } else if (dir === 'previous') {
+      lines.push(
+        '                  - lvgl.page.previous:',
+        '                      animation: OVER_RIGHT',
+        '                      time: 220ms'
+      );
+    } else {
+      const targetLvglPageId =
+        (tile.options?.targetPageId && multiPageCtx.pageIdMap.get(tile.options.targetPageId)) ||
+        multiPageCtx.firstLvglPageId;
+      lines.push(
+        '                  - lvgl.page.show:',
+        `                      id: ${targetLvglPageId}`,
+        '                      animation: OVER_LEFT',
+        '                      time: 220ms'
+      );
+    }
+  } else if (tile.type === 'climate' && isCompact && entityId) {
+    const minTenths = Math.round((tile.options?.minTemp ?? 16) * 10);
+    const maxTenths = Math.round((tile.options?.maxTemp ?? 30) * 10);
+    const stepTenths = Math.max(1, Math.round((tile.options?.tempStep ?? 0.5) * 10));
+    const unitText = tile.options?.unit ?? '°C';
+    const currId = entitySub?.climateCurrTempGlobalId;
+    const tgtId = entitySub?.climateTargetTempGlobalId;
+    const modeId = entitySub?.climateModeGlobalId;
+    const openModalActions: string[] = [
+      '                  - lambda: |-',
+      `                      id(active_climate_entity) = "${escapeCppString(entityId)}";`,
+      `                      id(active_climate_min_tenths) = ${minTenths};`,
+      `                      id(active_climate_max_tenths) = ${maxTenths};`,
+      `                      id(active_climate_step_tenths) = ${stepTenths};`,
+      `                      id(active_climate_unit) = "${escapeCppString(unitText)}";`,
+      ...(tgtId
+        ? [`                      id(active_climate_target_tenths) = (int) roundf(id(${tgtId}) * 10.0f);`]
+        : []),
+      '                  - lvgl.label.update:',
+      '                      id: climate_modal_title_lbl',
+      `                      text: ${quoteYamlString(tile.label)}`,
+      ...(currId
+        ? [
+            '                  - lvgl.label.update:',
+            '                      id: climate_modal_curr_lbl',
+            `                      text: !lambda 'char buf[24]; snprintf(buf, sizeof(buf), "Now %.1f", id(${currId})); return std::string(buf) + "${escapeCppString(unitText)}";'`,
+          ]
+        : []),
+      '                  - lvgl.label.update:',
+      '                      id: climate_modal_target_lbl',
+      '                      text: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(active_climate_target_tenths) / 10.0f); return std::string(buf) + "°";\'',
+      '                  - lvgl.arc.update:',
+      '                      id: climate_modal_arc',
+      `                      min_value: ${minTenths}`,
+      `                      max_value: ${maxTenths}`,
+      "                      value: !lambda 'return id(active_climate_target_tenths);'",
+      ...(modeId
+        ? CLIMATE_MODAL_MODES.map((m) => [
+            '                  - lvgl.widget.update:',
+            `                      id: climate_modal_mode_${m}_btn`,
+            '                      state:',
+            `                        checked: !lambda 'return id(${modeId}) == "${m}";'`,
+          ]).flat()
+        : []),
+      '                  - lvgl.widget.show: climate_modal_backdrop',
+    ];
+    lines.push('                on_short_click:', ...openModalActions);
+    lines.push('                on_long_press:', ...openModalActions);
+  } else if (tile.type === 'fan' && isCompact && entityId) {
+    lines.push(
+      '                on_short_click:',
+      '                  - homeassistant.action:',
+      '                      action: fan.toggle',
+      '                      data:',
+      `                        entity_id: ${quoteYamlString(entityId)}`
+    );
+  } else if (tile.type === 'lock' && entityId) {
+    const lockSafety = tile.options?.safetyMode ?? 'hold';
+    const lockId = entitySub?.lockStateGlobalId;
+    const toggleLockActions = lockId
+      ? [
+          '                  - if:',
+          '                      condition:',
+          `                        lambda: 'return id(${lockId}) == "locked";'`,
+          '                      then:',
+          '                        - homeassistant.action:',
+          '                            action: lock.unlock',
+          '                            data:',
+          `                              entity_id: ${quoteYamlString(entityId)}`,
+          '                      else:',
+          '                        - homeassistant.action:',
+          '                            action: lock.lock',
+          '                            data:',
+          `                              entity_id: ${quoteYamlString(entityId)}`,
+        ]
+      : [
+          '                  - homeassistant.action:',
+          '                      action: lock.lock',
+          '                      data:',
+          `                        entity_id: ${quoteYamlString(entityId)}`,
+        ];
+
+    if (lockSafety === 'pin') {
+      lines.push(
+        '                on_short_click:',
+        '                  - lambda: |-',
+        `                      id(pin_target_entity) = "${escapeCppString(entityId)}";`,
+        lockId
+          ? `                      id(pin_target_action) = (id(${lockId}) == "locked") ? "lock.unlock" : "lock.lock";`
+          : '                      id(pin_target_action) = "lock.lock";',
+        '                      id(pin_entry_buffer) = "";',
+        '                  - lvgl.label.update:',
+        '                      id: pin_modal_title_lbl',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        '                  - lvgl.label.update:',
+        '                      id: pin_modal_sub_lbl',
+        '                      text: "Enter PIN"',
+        ...[0, 1, 2, 3].map((d) => [
+          '                  - lvgl.widget.update:',
+          `                      id: pin_modal_dot_${d}`,
+          `                      bg_color: ${toLvglHex(p.subPillBg)}`,
+        ]).flat(),
+        '                  - lvgl.widget.show: pin_modal_backdrop'
+      );
+    } else if (lockSafety === 'hold') {
+      lines.push('                on_long_press:', ...toggleLockActions);
+      if (tw.subLblId) {
+        lines.push(
+          '                on_short_click:',
+          '                  - lvgl.label.update:',
+          `                      id: ${tw.subLblId}`,
+          '                      text: "Hold to confirm"'
+        );
+      }
+    } else {
+      lines.push('                on_short_click:', ...toggleLockActions);
+    }
+  } else if (tile.type === 'media' && isCompact && entityId) {
+    lines.push(
+      '                on_short_click:',
+      '                  - homeassistant.action:',
+      '                      action: media_player.media_play_pause',
+      '                      data:',
+      `                        entity_id: ${quoteYamlString(entityId)}`
+    );
   }
 
   lines.push('                widgets:');
@@ -1510,13 +2556,53 @@ function buildTileWidgetLines(
         '                        opa: 50%'
       );
       if (entityId) {
-        lines.push(
-          '                      on_short_click:',
-          '                        - homeassistant.action:',
-          `                            action: ${btn.action}`,
-          '                            data:',
-          `                              entity_id: ${quoteYamlString(entityId)}`
-        );
+        const coverSafety = tile.options?.safetyMode ?? 'none';
+        const isProtectedCmd = btn.action !== 'cover.stop_cover';
+        if (isProtectedCmd && coverSafety === 'pin') {
+          lines.push(
+            '                      on_short_click:',
+            '                        - lambda: |-',
+            `                            id(pin_target_entity) = "${escapeCppString(entityId)}";`,
+            `                            id(pin_target_action) = "${btn.action}";`,
+            '                            id(pin_entry_buffer) = "";',
+            '                        - lvgl.label.update:',
+            '                            id: pin_modal_title_lbl',
+            `                            text: ${quoteYamlString(tile.label)}`,
+            '                        - lvgl.label.update:',
+            '                            id: pin_modal_sub_lbl',
+            '                            text: "Enter PIN"',
+            ...[0, 1, 2, 3].map((d) => [
+              '                        - lvgl.widget.update:',
+              `                            id: pin_modal_dot_${d}`,
+              `                            bg_color: ${toLvglHex(p.subPillBg)}`,
+            ]).flat(),
+            '                        - lvgl.widget.show: pin_modal_backdrop'
+          );
+        } else if (isProtectedCmd && coverSafety === 'hold') {
+          lines.push(
+            '                      on_long_press:',
+            '                        - homeassistant.action:',
+            `                            action: ${btn.action}`,
+            '                            data:',
+            `                              entity_id: ${quoteYamlString(entityId)}`
+          );
+          if (tw.subLblId) {
+            lines.push(
+              '                      on_short_click:',
+              '                        - lvgl.label.update:',
+              `                            id: ${tw.subLblId}`,
+              '                            text: "Hold to confirm"'
+            );
+          }
+        } else {
+          lines.push(
+            '                      on_short_click:',
+            '                        - homeassistant.action:',
+            `                            action: ${btn.action}`,
+            '                            data:',
+            `                              entity_id: ${quoteYamlString(entityId)}`
+          );
+        }
       }
       lines.push(
         '                      widgets:',
@@ -1529,6 +2615,11 @@ function buildTileWidgetLines(
   } else if (tile.type === 'sensor') {
     const isBinary = Boolean(entityId?.startsWith('binary_sensor.'));
     const unitText = isBinary ? '' : (tile.options?.unit?.trim() ?? '');
+    const gaugeType = isBinary ? 'none' : (tile.options?.gaugeType ?? 'none');
+    const gaugeMin = Math.round(tile.options?.gaugeMin ?? 0);
+    const gaugeMax = Math.round(tile.options?.gaugeMax ?? 100);
+    const hasBarGauge = gaugeType === 'bar' && Boolean(tw.gaugeBarId);
+    const hasArcGauge = gaugeType === 'arc' && Boolean(tw.arcId);
     const showPrimaryUnit =
       Boolean(tw.valueLblId) &&
       Boolean(unitText) &&
@@ -1571,23 +2662,54 @@ function buildTileWidgetLines(
         `                      styles: ${STYLE_IDS.textMuted}`
       );
     }
+    if (hasArcGauge && tw.arcId) {
+      const arcSize = tw.isLarge ? 104 : 38;
+      const arcWidth = tw.isLarge ? GEOMETRY_TOKENS.arcTrackWidthPx : 4;
+      lines.push(
+        '                  - arc:',
+        `                      id: ${tw.arcId}`,
+        tw.isLarge ? '                      align: CENTER' : '                      align: BOTTOM_RIGHT',
+        ...(tw.isLarge ? ['                      y: -4'] : ['                      y: -2']),
+        `                      width: ${arcSize}`,
+        `                      height: ${arcSize}`,
+        '                      start_angle: 135',
+        '                      end_angle: 45',
+        '                      rotation: 0',
+        `                      min_value: ${gaugeMin}`,
+        `                      max_value: ${Math.max(gaugeMin + 1, gaugeMax)}`,
+        `                      value: ${gaugeMin}`,
+        '                      adjustable: false',
+        `                      arc_width: ${arcWidth}`,
+        `                      arc_color: ${toLvglHex(p.sliderTrackBg)}`,
+        '                      indicator:',
+        `                        arc_width: ${arcWidth}`,
+        `                        arc_color: ${toLvglHex(p.sky.solid)}`,
+        '                      knob:',
+        '                        bg_opa: TRANSP',
+        '                        border_width: 0'
+      );
+    }
     if (tw.valueLblId) {
+      const valueY = hasBarGauge ? -22 : hasArcGauge && tw.isLarge ? -4 : -14;
       lines.push(
         '                  - label:',
         `                      id: ${tw.valueLblId}`,
-        '                      align: BOTTOM_LEFT',
-        '                      y: -14',
-        `                      width: ${showPrimaryUnit ? '72%' : '100%'}`,
+        hasArcGauge && tw.isLarge ? '                      align: CENTER' : '                      align: BOTTOM_LEFT',
+        `                      y: ${valueY}`,
+        ...(hasArcGauge && tw.isLarge
+          ? ['                      text_align: CENTER']
+          : [`                      width: ${showPrimaryUnit ? '72%' : hasArcGauge ? '60%' : '100%'}`]),
         '                      long_mode: DOT',
         '                      text: "—"',
         `                      text_font: ${INTER_FONT_TOKENS.sensorValue.id}`,
         `                      styles: ${STYLE_IDS.textPrimary}`
       );
-      if (showPrimaryUnit) {
+      if (showPrimaryUnit && !(hasArcGauge && tw.isLarge)) {
         lines.push(
           '                  - label:',
           '                      align: BOTTOM_RIGHT',
-          '                      y: -16',
+          `                      y: ${hasBarGauge ? -24 : -16}`,
+          ...(hasArcGauge ? ['                      x: -44'] : []),
           `                      text: ${quoteYamlString(unitText)}`,
           `                      text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
           `                      styles: ${STYLE_IDS.textMuted}`
@@ -1597,13 +2719,32 @@ function buildTileWidgetLines(
     lines.push(
       '                  - label:',
       `                      id: ${tw.titleLblId}`,
-      '                      align: BOTTOM_LEFT',
-      '                      width: 100%',
+      hasArcGauge && tw.isLarge ? '                      align: BOTTOM_MID' : '                      align: BOTTOM_LEFT',
+      ...(hasBarGauge ? ['                      y: -10'] : []),
+      ...(hasArcGauge && !tw.isLarge ? ['                      width: 65%'] : ['                      width: 100%']),
       '                      long_mode: DOT',
       `                      text: ${quoteYamlString(tile.label)}`,
       `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
       `                      styles: ${STYLE_IDS.textMuted}`
     );
+    if (hasBarGauge && tw.gaugeBarId) {
+      lines.push(
+        '                  - bar:',
+        `                      id: ${tw.gaugeBarId}`,
+        '                      align: BOTTOM_MID',
+        '                      y: 0',
+        '                      width: 100%',
+        `                      height: ${isCompact ? GEOMETRY_TOKENS.gaugeBarHeightCompactPx : GEOMETRY_TOKENS.gaugeBarHeightWidePx}`,
+        `                      min_value: ${gaugeMin}`,
+        `                      max_value: ${Math.max(gaugeMin + 1, gaugeMax)}`,
+        `                      value: ${gaugeMin}`,
+        `                      styles: ${STYLE_IDS.sliderTrack}`,
+        '                      indicator:',
+        `                        bg_color: ${toLvglHex(p.sky.solid)}`,
+        '                        bg_opa: COVER',
+        '                        radius: 999'
+      );
+    }
   } else if (tile.type === 'action') {
     const { subtitle: subText } = resolveActionTarget(entityId);
     const initialActionBadge =
@@ -1661,6 +2802,1055 @@ function buildTileWidgetLines(
         `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
         `                      styles: ${STYLE_IDS.textMuted}`
       );
+    }
+  } else if (tile.type === 'page_nav') {
+    const dir = tile.options?.pageNavDirection ?? 'target';
+    const dirGlyph = formatLvglGlyph(
+      resolveMdiEntry(dir === 'previous' ? 'mdi:chevron-left' : 'mdi:chevron-right').codepoint
+    );
+    const targetName =
+      (tile.options?.targetPageId && multiPageCtx?.pageNameMap.get(tile.options.targetPageId)) ||
+      multiPageCtx?.secondPageName ||
+      'Next page';
+    const navSubText =
+      dir === 'next' ? 'Next page' : dir === 'previous' ? 'Previous page' : `Open ${targetName}`;
+    lines.push(
+      '                  - obj:',
+      `                      id: ${tw.iconBoxId}`,
+      '                      align: TOP_LEFT',
+      `                      width: ${iconBoxSize}`,
+      `                      height: ${iconBoxSize}`,
+      `                      styles: ${STYLE_IDS.indigoPill}`,
+      '                      clickable: false',
+      '                      scrollable: false',
+      '                      widgets:',
+      '                        - label:',
+      `                            id: ${tw.iconLblId}`,
+      '                            align: CENTER',
+      `                            text: "${normalGlyph}"`,
+      `                            text_font: ${iconFontId}`,
+      '                  - obj:',
+      `                      id: ${tw.badgeBoxId}`,
+      '                      align: TOP_RIGHT',
+      '                      width: 24',
+      '                      height: 20',
+      `                      styles: ${STYLE_IDS.indigoPill}`,
+      '                      clickable: false',
+      '                      scrollable: false',
+      ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+      '                      widgets:',
+      '                        - label:',
+      `                            id: ${tw.badgeLblId}`,
+      '                            align: CENTER',
+      `                            text: "${dirGlyph}"`,
+      `                            text_font: ${MDI_FONT_TOKENS.xs.id}`,
+      '                  - label:',
+      `                      id: ${tw.titleLblId}`,
+      '                      align: BOTTOM_LEFT',
+      ...(tw.subLblId ? ['                      y: -14'] : []),
+      '                      width: 100%',
+      '                      long_mode: DOT',
+      `                      text: ${quoteYamlString(tile.label)}`,
+      `                      text_font: ${labelFontId}`,
+      `                      styles: ${STYLE_IDS.textPrimary}`
+    );
+    if (tw.subLblId) {
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.subLblId}`,
+        '                      align: BOTTOM_LEFT',
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(navSubText)}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
+  } else if (tile.type === 'climate') {
+    const minTemp = tile.options?.minTemp ?? 16;
+    const maxTemp = tile.options?.maxTemp ?? 30;
+    const tempStep = tile.options?.tempStep ?? 0.5;
+    const unitText = tile.options?.unit ?? '°C';
+    const minTenths = Math.round(minTemp * 10);
+    const maxTenths = Math.round(maxTemp * 10);
+    const hvacModes = (
+      tile.options?.hvacModes && tile.options.hvacModes.length > 0
+        ? tile.options.hvacModes
+        : ['heat', 'cool', 'auto', 'off']
+    ).slice(0, 4);
+    const tgtId = entitySub?.climateTargetTempGlobalId;
+    const minusGlyph = formatLvglGlyph(resolveMdiEntry('mdi:minus').codepoint);
+    const plusGlyph = formatLvglGlyph(resolveMdiEntry('mdi:plus').codepoint);
+
+    const buildTileTempStepActions = (delta: number): string[] => {
+      if (!entityId || !tgtId || !tw.valueLblId) {
+        return [];
+      }
+      return [
+        '                      on_short_click:',
+        '                        - lambda: |-',
+        `                            float next = id(${tgtId}) + (${delta.toFixed(1)}f);`,
+        `                            if (next < ${minTemp.toFixed(1)}f) next = ${minTemp.toFixed(1)}f;`,
+        `                            if (next > ${maxTemp.toFixed(1)}f) next = ${maxTemp.toFixed(1)}f;`,
+        `                            id(${tgtId}) = next;`,
+        '                        - lvgl.label.update:',
+        `                            id: ${tw.valueLblId}`,
+        `                            text: !lambda 'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(${tgtId})); return std::string(buf) + "°";'`,
+        ...(tw.arcId
+          ? [
+              '                        - lvgl.arc.update:',
+              `                            id: ${tw.arcId}`,
+              `                            value: !lambda 'return (int) roundf(id(${tgtId}) * 10.0f);'`,
+            ]
+          : []),
+        '                        - homeassistant.action:',
+        '                            action: climate.set_temperature',
+        '                            data:',
+        `                              entity_id: ${quoteYamlString(entityId)}`,
+        `                              temperature: !lambda 'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(${tgtId})); return std::string(buf);'`,
+      ];
+    };
+
+    const renderModeButtons = (btnHeight: number): string[] => {
+      const modeBtns = tw.modeBtnIds ?? [];
+      if (modeBtns.length === 0) {
+        return [];
+      }
+      const modeGap = 4;
+      const innerW = rect.width - padAll * 2;
+      const modeW = Math.max(30, Math.floor((innerW - modeGap * (modeBtns.length - 1)) / modeBtns.length));
+      const out: string[] = [];
+      for (let i = 0; i < modeBtns.length; i += 1) {
+        const entry = modeBtns[i];
+        const meta = getClimateLvglModeMeta(entry.mode);
+        const xOffset = i * (modeW + modeGap);
+        out.push(
+          '                  - button:',
+          `                      id: ${entry.btnId}`,
+          '                      align: BOTTOM_LEFT',
+          `                      x: ${xOffset}`,
+          '                      y: 0',
+          `                      width: ${modeW}`,
+          `                      height: ${btnHeight}`,
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      checked:',
+          `                        styles: ${meta.pillStyle}`,
+          '                      pressed:',
+          `                        styles: ${STYLE_IDS.subpillPressed}`,
+          ...(multiPageCtx?.hasMultiplePages ? ['                      gesture_bubble: true'] : []),
+          ...(entityId
+            ? [
+                '                      on_short_click:',
+                ...modeBtns
+                  .map((other) => [
+                    '                        - lvgl.widget.update:',
+                    `                            id: ${other.btnId}`,
+                    '                            state:',
+                    `                              checked: ${other.btnId === entry.btnId ? 'true' : 'false'}`,
+                  ])
+                  .flat(),
+                '                        - homeassistant.action:',
+                '                            action: climate.set_hvac_mode',
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+                `                              hvac_mode: "${entry.mode}"`,
+              ]
+            : []),
+          '                      widgets:',
+          '                        - label:',
+          '                            align: CENTER',
+          `                            text: "${meta.label}"`,
+          `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+      return out;
+    };
+
+    if (isCompact) {
+      lines.push(
+        '                  - obj:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.amberPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - obj:',
+        `                      id: ${tw.badgeBoxId}`,
+        '                      align: TOP_RIGHT',
+        '                      width: 46',
+        '                      height: 20',
+        `                      styles: ${STYLE_IDS.amberPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.badgeLblId}`,
+        '                            align: CENTER',
+        '                            text: "HEAT"',
+        `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: BOTTOM_LEFT',
+        ...(tw.subLblId ? ['                      y: -14'] : []),
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: BOTTOM_LEFT',
+          '                      width: 100%',
+          '                      long_mode: DOT',
+          `                      text: ${quoteYamlString(`21.5${unitText}`)}`,
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+    } else if (tw.isLarge) {
+      const innerW = rect.width - padAll * 2;
+      const textColWidth = Math.max(48, innerW - 44 - 50);
+      lines.push(
+        '                  - obj:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.amberPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: TOP_LEFT',
+        '                      x: 38',
+        '                      y: 1',
+        `                      width: ${textColWidth}`,
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: TOP_LEFT',
+          '                      x: 38',
+          '                      y: 17',
+          `                      width: ${textColWidth}`,
+          '                      long_mode: DOT',
+          `                      text: ${quoteYamlString(`Now 21.5${unitText}`)}`,
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+      if (tw.badgeBoxId && tw.badgeLblId) {
+        lines.push(
+          '                  - obj:',
+          `                      id: ${tw.badgeBoxId}`,
+          '                      align: TOP_RIGHT',
+          '                      width: 46',
+          '                      height: 20',
+          `                      styles: ${STYLE_IDS.amberPill}`,
+          '                      clickable: false',
+          '                      scrollable: false',
+          ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+          '                      widgets:',
+          '                        - label:',
+          `                            id: ${tw.badgeLblId}`,
+          '                            align: CENTER',
+          '                            text: "HEAT"',
+          `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+      lines.push(
+        '                  - button:',
+        `                      id: ${tw.btnTempDownId}`,
+        '                      align: LEFT_MID',
+        '                      x: 4',
+        '                      y: 0',
+        '                      width: 28',
+        '                      height: 28',
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        ...(multiPageCtx?.hasMultiplePages ? ['                      gesture_bubble: true'] : []),
+        ...buildTileTempStepActions(-tempStep),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        `                            text: "${minusGlyph}"`,
+        `                            text_font: ${MDI_FONT_TOKENS.xs.id}`,
+        '                  - arc:',
+        `                      id: ${tw.arcId}`,
+        '                      align: CENTER',
+        '                      y: 0',
+        '                      width: 104',
+        '                      height: 104',
+        '                      start_angle: 135',
+        '                      end_angle: 45',
+        '                      rotation: 0',
+        `                      min_value: ${minTenths}`,
+        `                      max_value: ${maxTenths}`,
+        `                      value: ${Math.min(maxTenths, Math.max(minTenths, 215))}`,
+        '                      adjustable: true',
+        `                      arc_width: ${GEOMETRY_TOKENS.arcTrackWidthPx}`,
+        `                      arc_color: ${toLvglHex(p.sliderTrackBg)}`,
+        '                      indicator:',
+        `                        arc_width: ${GEOMETRY_TOKENS.arcTrackWidthPx}`,
+        `                        arc_color: ${toLvglHex(p.amber.solid)}`,
+        '                      knob:',
+        `                        bg_color: ${toLvglHex(p.sliderKnobBg)}`,
+        `                        border_color: ${toLvglHex(p.amber.solid)}`,
+        '                        border_width: 2',
+        '                        radius: 100',
+        ...(entityId && tgtId && tw.valueLblId
+          ? [
+              '                      on_value:',
+              '                        - lambda: |-',
+              `                            id(${tgtId}) = x / 10.0f;`,
+              '                        - lvgl.label.update:',
+              `                            id: ${tw.valueLblId}`,
+              '                            text: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", x / 10.0f); return std::string(buf) + "°";\'',
+              '                      on_release:',
+              '                        - homeassistant.action:',
+              '                            action: climate.set_temperature',
+              '                            data:',
+              `                              entity_id: ${quoteYamlString(entityId)}`,
+              `                              temperature: !lambda 'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(${tgtId})); return std::string(buf);'`,
+            ]
+          : []),
+        '                  - label:',
+        `                      id: ${tw.valueLblId}`,
+        '                      align: CENTER',
+        '                      y: -4',
+        '                      text: "21.5°"',
+        `                      text_font: ${INTER_FONT_TOKENS.sensorValue.id}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`,
+        '                  - label:',
+        '                      align: CENTER',
+        '                      y: 18',
+        '                      text: "Target"',
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`,
+        '                  - button:',
+        `                      id: ${tw.btnTempUpId}`,
+        '                      align: RIGHT_MID',
+        '                      x: -4',
+        '                      y: 0',
+        '                      width: 28',
+        '                      height: 28',
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        ...(multiPageCtx?.hasMultiplePages ? ['                      gesture_bubble: true'] : []),
+        ...buildTileTempStepActions(tempStep),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        `                            text: "${plusGlyph}"`,
+        `                            text_font: ${MDI_FONT_TOKENS.xs.id}`,
+        ...renderModeButtons(28)
+      );
+    } else {
+      // 2x1 Wide Climate: Top row info + steppers, bottom row HVAC mode pills
+      const textColWidth = Math.max(40, rect.width - padAll * 2 - 36 - 98);
+      lines.push(
+        '                  - obj:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.amberPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: TOP_LEFT',
+        '                      x: 34',
+        '                      y: 0',
+        `                      width: ${textColWidth}`,
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: TOP_LEFT',
+          '                      x: 34',
+          '                      y: 15',
+          `                      width: ${textColWidth}`,
+          '                      long_mode: DOT',
+          `                      text: ${quoteYamlString(`Now 21.5${unitText}`)}`,
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+      lines.push(
+        '                  - button:',
+        `                      id: ${tw.btnTempDownId}`,
+        '                      align: TOP_RIGHT',
+        '                      x: -70',
+        '                      y: 2',
+        '                      width: 24',
+        '                      height: 24',
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        ...(multiPageCtx?.hasMultiplePages ? ['                      gesture_bubble: true'] : []),
+        ...buildTileTempStepActions(-tempStep),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        `                            text: "${minusGlyph}"`,
+        `                            text_font: ${MDI_FONT_TOKENS.xs.id}`,
+        '                  - label:',
+        `                      id: ${tw.valueLblId}`,
+        '                      align: TOP_RIGHT',
+        '                      x: -28',
+        '                      y: 6',
+        '                      width: 38',
+        '                      text: "21.5°"',
+        `                      text_font: ${INTER_FONT_TOKENS.labelWide.id}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`,
+        '                  - button:',
+        `                      id: ${tw.btnTempUpId}`,
+        '                      align: TOP_RIGHT',
+        '                      x: 0',
+        '                      y: 2',
+        '                      width: 24',
+        '                      height: 24',
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      pressed:',
+        `                        styles: ${STYLE_IDS.subpillPressed}`,
+        ...(multiPageCtx?.hasMultiplePages ? ['                      gesture_bubble: true'] : []),
+        ...buildTileTempStepActions(tempStep),
+        '                      widgets:',
+        '                        - label:',
+        '                            align: CENTER',
+        `                            text: "${plusGlyph}"`,
+        `                            text_font: ${MDI_FONT_TOKENS.xs.id}`,
+        ...renderModeButtons(26)
+      );
+    }
+    void hvacModes;
+  } else if (tile.type === 'fan') {
+    const supportsSpeed = tile.options?.supportsSpeed ?? true;
+    const presetModes = tile.options?.presetModes ?? [];
+    const oscGlyph = formatLvglGlyph(resolveMdiEntry('mdi:swap-horizontal').codepoint);
+    const oscId = entitySub?.fanOscGlobalId;
+    const presetId = entitySub?.fanPresetGlobalId;
+
+    if (isCompact) {
+      lines.push(
+        '                  - obj:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      checked:',
+        `                        styles: ${STYLE_IDS.skyPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - obj:',
+        `                      id: ${tw.badgeBoxId}`,
+        '                      align: TOP_RIGHT',
+        `                      width: ${badgeWidth}`,
+        '                      height: 20',
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      checked:',
+        `                        styles: ${STYLE_IDS.skyPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.badgeLblId}`,
+        '                            align: CENTER',
+        '                            text: "OFF"',
+        `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: BOTTOM_LEFT',
+        ...(tw.subLblId ? ['                      y: -14'] : []),
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: BOTTOM_LEFT',
+          '                      width: 100%',
+          '                      long_mode: DOT',
+          '                      text: "Off"',
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+    } else {
+      const textColWidth = Math.max(
+        40,
+        rect.width - padAll * 2 - (tw.badgeVisibleOnline ? badgeWidth + 42 : 38)
+      );
+      lines.push(
+        '                  - button:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      checked:',
+        `                        styles: ${STYLE_IDS.skyPill}`,
+        '                      scrollable: false',
+        ...(entityId
+          ? [
+              '                      on_short_click:',
+              '                        - homeassistant.action:',
+              '                            action: fan.toggle',
+              '                            data:',
+              `                              entity_id: ${quoteYamlString(entityId)}`,
+            ]
+          : []),
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: TOP_LEFT',
+        '                      x: 34',
+        `                      y: ${tw.subLblId ? 1 : 6}`,
+        `                      width: ${textColWidth}`,
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: TOP_LEFT',
+          '                      x: 34',
+          '                      y: 16',
+          `                      width: ${textColWidth}`,
+          '                      long_mode: DOT',
+          '                      text: "Off"',
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+      if (tw.badgeBoxId && tw.badgeLblId) {
+        lines.push(
+          '                  - obj:',
+          `                      id: ${tw.badgeBoxId}`,
+          '                      align: TOP_RIGHT',
+          `                      width: ${badgeWidth}`,
+          '                      height: 20',
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      checked:',
+          `                        styles: ${STYLE_IDS.skyPill}`,
+          '                      clickable: false',
+          '                      scrollable: false',
+          ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+          '                      widgets:',
+          '                        - label:',
+          `                            id: ${tw.badgeLblId}`,
+          '                            align: CENTER',
+          '                            text: "OFF"',
+          `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+      if (supportsSpeed && tw.sliderId) {
+        const hasBottomRow = Boolean(tw.btnOscId || tw.btnPresetId);
+        lines.push(
+          '                  - slider:',
+          `                      id: ${tw.sliderId}`,
+          '                      align: BOTTOM_MID',
+          `                      y: ${hasBottomRow ? -34 : 0}`,
+          '                      width: 100%',
+          `                      height: ${GEOMETRY_TOKENS.sliderTrackHeightDimmerPx}`,
+          `                      ext_click_area: ${GEOMETRY_TOKENS.sliderExtClickDimmerPx}`,
+          '                      adv_hittest: false',
+          '                      min_value: 0',
+          '                      max_value: 100',
+          '                      value: 66',
+          `                      styles: ${STYLE_IDS.sliderTrack}`,
+          '                      indicator:',
+          `                        bg_color: ${toLvglHex(p.sky.solid)}`,
+          '                        bg_opa: COVER',
+          `                        radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+          '                      knob:',
+          `                        bg_color: ${toLvglHex(p.sliderKnobBg)}`,
+          '                        bg_opa: COVER',
+          `                        border_color: ${toLvglHex(p.sky.solid)}`,
+          '                        border_width: 2',
+          `                        radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+          '                        pad_all: 2',
+          ...(entityId
+            ? [
+                '                      on_release:',
+                '                        - homeassistant.action:',
+                '                            action: fan.set_percentage',
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+                "                              percentage: !lambda 'return std::to_string((int) roundf(x));'",
+              ]
+            : [])
+        );
+      }
+      const btnCount = (tw.btnOscId ? 1 : 0) + (tw.btnPresetId ? 1 : 0);
+      const innerW = rect.width - padAll * 2;
+      const btnW = btnCount === 2 ? Math.floor((innerW - 6) / 2) : innerW;
+      if (tw.btnOscId) {
+        lines.push(
+          '                  - button:',
+          `                      id: ${tw.btnOscId}`,
+          '                      align: BOTTOM_LEFT',
+          '                      x: 0',
+          '                      y: 0',
+          `                      width: ${btnW}`,
+          '                      height: 26',
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      checked:',
+          `                        styles: ${STYLE_IDS.skyPill}`,
+          '                      pressed:',
+          `                        styles: ${STYLE_IDS.subpillPressed}`,
+          ...(entityId && oscId
+            ? [
+                '                      on_short_click:',
+                '                        - lambda: |-',
+                `                            id(${oscId}) = !id(${oscId});`,
+                '                        - lvgl.widget.update:',
+                `                            id: ${tw.btnOscId}`,
+                '                            state:',
+                `                              checked: !lambda 'return id(${oscId});'`,
+                '                        - homeassistant.action:',
+                '                            action: fan.oscillate',
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+                `                              oscillating: !lambda 'return id(${oscId}) ? "true" : "false";'`,
+              ]
+            : []),
+          '                      widgets:',
+          '                        - label:',
+          '                            align: CENTER',
+          `                            text: "${oscGlyph} Osc"`,
+          `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+      if (tw.btnPresetId && tw.btnPresetLblId) {
+        const xOffset = tw.btnOscId ? btnW + 6 : 0;
+        const firstPreset = presetModes[0] ?? 'Auto';
+        lines.push(
+          '                  - button:',
+          `                      id: ${tw.btnPresetId}`,
+          '                      align: BOTTOM_LEFT',
+          `                      x: ${xOffset}`,
+          '                      y: 0',
+          `                      width: ${btnW}`,
+          '                      height: 26',
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      pressed:',
+          `                        styles: ${STYLE_IDS.subpillPressed}`,
+          ...(entityId && presetId && presetModes.length > 0
+            ? [
+                '                      on_short_click:',
+                '                        - lambda: |-',
+                `                            static const char* const kModes[] = {${presetModes.map((m) => `"${escapeCppString(m)}"`).join(', ')}};`,
+                `                            const int n = ${presetModes.length};`,
+                '                            int idx = 0;',
+                '                            for (int i = 0; i < n; i++) {',
+                `                              if (id(${presetId}) == kModes[i]) { idx = (i + 1) % n; break; }`,
+                '                            }',
+                `                            id(${presetId}) = kModes[idx];`,
+                '                        - lvgl.label.update:',
+                `                            id: ${tw.btnPresetLblId}`,
+                `                            text: !lambda 'return id(${presetId});'`,
+                '                        - homeassistant.action:',
+                '                            action: fan.set_preset_mode',
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+                `                              preset_mode: !lambda 'return id(${presetId});'`,
+              ]
+            : []),
+          '                      widgets:',
+          '                        - label:',
+          `                            id: ${tw.btnPresetLblId}`,
+          '                            align: CENTER',
+          `                            text: ${quoteYamlString(firstPreset)}`,
+          `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+    }
+  } else if (tile.type === 'lock') {
+    const lockSafety = tile.options?.safetyMode ?? 'hold';
+    const initialSub =
+      lockSafety === 'pin'
+        ? 'Tap for PIN'
+        : lockSafety === 'hold'
+          ? 'Hold to unlock'
+          : 'Tap to unlock';
+    lines.push(
+      '                  - obj:',
+      `                      id: ${tw.iconBoxId}`,
+      '                      align: TOP_LEFT',
+      `                      width: ${iconBoxSize}`,
+      `                      height: ${iconBoxSize}`,
+      `                      styles: ${STYLE_IDS.emeraldPill}`,
+      '                      checked:',
+      `                        styles: ${STYLE_IDS.amberPill}`,
+      '                      clickable: false',
+      '                      scrollable: false',
+      '                      widgets:',
+      '                        - label:',
+      `                            id: ${tw.iconLblId}`,
+      '                            align: CENTER',
+      `                            text: "${normalGlyph}"`,
+      `                            text_font: ${iconFontId}`,
+      '                  - obj:',
+      `                      id: ${tw.badgeBoxId}`,
+      '                      align: TOP_RIGHT',
+      '                      width: 56',
+      '                      height: 20',
+      `                      styles: ${STYLE_IDS.emeraldPill}`,
+      '                      checked:',
+      `                        styles: ${STYLE_IDS.amberPill}`,
+      '                      clickable: false',
+      '                      scrollable: false',
+      ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+      '                      widgets:',
+      '                        - label:',
+      `                            id: ${tw.badgeLblId}`,
+      '                            align: CENTER',
+      '                            text: "LOCKED"',
+      `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
+      '                  - label:',
+      `                      id: ${tw.titleLblId}`,
+      '                      align: BOTTOM_LEFT',
+      ...(tw.subLblId ? ['                      y: -14'] : []),
+      '                      width: 100%',
+      '                      long_mode: DOT',
+      `                      text: ${quoteYamlString(tile.label)}`,
+      `                      text_font: ${labelFontId}`,
+      `                      styles: ${STYLE_IDS.textPrimary}`
+    );
+    if (tw.subLblId) {
+      lines.push(
+        '                  - label:',
+        `                      id: ${tw.subLblId}`,
+        '                      align: BOTTOM_LEFT',
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(initialSub)}`,
+        `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                      styles: ${STYLE_IDS.textMuted}`
+      );
+    }
+  } else if (tile.type === 'media') {
+    const prevGlyph = formatLvglGlyph(resolveMdiEntry('mdi:skip-previous').codepoint);
+    const playGlyph = formatLvglGlyph(resolveMdiEntry('mdi:play').codepoint);
+    const nextGlyph = formatLvglGlyph(resolveMdiEntry('mdi:skip-next').codepoint);
+    const volGlyph = formatLvglGlyph(resolveMdiEntry('mdi:volume-high').codepoint);
+    const muteId = entitySub?.mediaMutedGlobalId;
+
+    if (isCompact) {
+      lines.push(
+        '                  - obj:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      checked:',
+        `                        styles: ${STYLE_IDS.indigoPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - obj:',
+        `                      id: ${tw.badgeBoxId}`,
+        '                      align: TOP_RIGHT',
+        '                      width: 46',
+        '                      height: 20',
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      checked:',
+        `                        styles: ${STYLE_IDS.indigoPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.badgeLblId}`,
+        '                            align: CENTER',
+        '                            text: "PAUSE"',
+        `                            text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: BOTTOM_LEFT',
+        ...(tw.subLblId ? ['                      y: -14'] : []),
+        '                      width: 100%',
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: BOTTOM_LEFT',
+          '                      width: 100%',
+          '                      long_mode: DOT',
+          '                      text: "Idle"',
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+    } else {
+      const textColWidth = Math.max(40, rect.width - padAll * 2 - 46 - 42);
+      const transportH = tw.isLarge ? 32 : GEOMETRY_TOKENS.coverButtonHeightPx;
+      const innerW = rect.width - padAll * 2;
+      lines.push(
+        '                  - obj:',
+        `                      id: ${tw.iconBoxId}`,
+        '                      align: TOP_LEFT',
+        `                      width: ${iconBoxSize}`,
+        `                      height: ${iconBoxSize}`,
+        `                      styles: ${STYLE_IDS.subpill}`,
+        '                      checked:',
+        `                        styles: ${STYLE_IDS.indigoPill}`,
+        '                      clickable: false',
+        '                      scrollable: false',
+        '                      widgets:',
+        '                        - label:',
+        `                            id: ${tw.iconLblId}`,
+        '                            align: CENTER',
+        `                            text: "${normalGlyph}"`,
+        `                            text_font: ${iconFontId}`,
+        '                  - label:',
+        `                      id: ${tw.titleLblId}`,
+        '                      align: TOP_LEFT',
+        '                      x: 34',
+        '                      y: 1',
+        `                      width: ${textColWidth}`,
+        '                      long_mode: DOT',
+        `                      text: ${quoteYamlString(tile.label)}`,
+        `                      text_font: ${labelFontId}`,
+        `                      styles: ${STYLE_IDS.textPrimary}`
+      );
+      if (tw.subLblId) {
+        lines.push(
+          '                  - label:',
+          `                      id: ${tw.subLblId}`,
+          '                      align: TOP_LEFT',
+          '                      x: 34',
+          '                      y: 16',
+          `                      width: ${textColWidth}`,
+          '                      long_mode: DOT',
+          '                      text: "Idle"',
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+      if (tw.badgeBoxId && tw.badgeLblId) {
+        lines.push(
+          '                  - obj:',
+          `                      id: ${tw.badgeBoxId}`,
+          '                      align: TOP_RIGHT',
+          '                      width: 46',
+          '                      height: 20',
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      checked:',
+          `                        styles: ${STYLE_IDS.indigoPill}`,
+          '                      clickable: false',
+          '                      scrollable: false',
+          ...(!tw.badgeVisibleOnline ? ['                      hidden: true'] : []),
+          '                      widgets:',
+          '                        - label:',
+          `                            id: ${tw.badgeLblId}`,
+          '                            align: CENTER',
+          '                            text: "PAUSE"',
+          `                            text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+
+      if (tw.isLarge && tw.btnMuteId && tw.btnMuteLblId && tw.sliderId && tw.valueLblId) {
+        const sliderW = Math.max(60, innerW - 34 - 36);
+        lines.push(
+          '                  - button:',
+          `                      id: ${tw.btnMuteId}`,
+          '                      align: LEFT_MID',
+          '                      x: 0',
+          '                      y: 4',
+          '                      width: 28',
+          '                      height: 28',
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      checked:',
+          `                        styles: ${STYLE_IDS.rosePill}`,
+          '                      pressed:',
+          `                        styles: ${STYLE_IDS.subpillPressed}`,
+          ...(entityId && muteId
+            ? [
+                '                      on_short_click:',
+                '                        - lambda: |-',
+                `                            id(${muteId}) = !id(${muteId});`,
+                '                        - homeassistant.action:',
+                '                            action: media_player.volume_mute',
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+                `                              is_volume_muted: !lambda 'return id(${muteId}) ? "true" : "false";'`,
+              ]
+            : []),
+          '                      widgets:',
+          '                        - label:',
+          `                            id: ${tw.btnMuteLblId}`,
+          '                            align: CENTER',
+          `                            text: "${volGlyph}"`,
+          `                            text_font: ${MDI_FONT_TOKENS.sm.id}`,
+          '                  - slider:',
+          `                      id: ${tw.sliderId}`,
+          '                      align: LEFT_MID',
+          '                      x: 34',
+          '                      y: 4',
+          `                      width: ${sliderW}`,
+          `                      height: ${GEOMETRY_TOKENS.sliderTrackHeightDimmerPx}`,
+          `                      ext_click_area: ${GEOMETRY_TOKENS.sliderExtClickDimmerPx}`,
+          '                      adv_hittest: false',
+          '                      min_value: 0',
+          '                      max_value: 100',
+          '                      value: 45',
+          `                      styles: ${STYLE_IDS.sliderTrack}`,
+          '                      indicator:',
+          `                        bg_color: ${toLvglHex(p.sky.solid)}`,
+          '                        bg_opa: COVER',
+          `                        radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+          '                      knob:',
+          `                        bg_color: ${toLvglHex(p.sliderKnobBg)}`,
+          '                        bg_opa: COVER',
+          `                        border_color: ${toLvglHex(p.sky.solid)}`,
+          '                        border_width: 2',
+          `                        radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+          '                        pad_all: 2',
+          '                      on_value:',
+          '                        - lvgl.label.update:',
+          `                            id: ${tw.valueLblId}`,
+          '                            text: !lambda \'return std::to_string((int) roundf(x)) + "%";\'',
+          ...(entityId
+            ? [
+                '                      on_release:',
+                '                        - homeassistant.action:',
+                '                            action: media_player.volume_set',
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+                '                              volume_level: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.2f", x / 100.0f); return std::string(buf);\'',
+              ]
+            : []),
+          '                  - label:',
+          `                      id: ${tw.valueLblId}`,
+          '                      align: RIGHT_MID',
+          '                      y: 4',
+          '                      text: "45%"',
+          `                      text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                      styles: ${STYLE_IDS.textMuted}`
+        );
+      }
+
+      const transportBtns = [
+        {
+          id: tw.btnPrevId!,
+          align: 'BOTTOM_LEFT',
+          glyph: prevGlyph,
+          action: 'media_player.media_previous_track',
+          lblId: undefined,
+        },
+        {
+          id: tw.btnPlayId!,
+          align: 'BOTTOM_MID',
+          glyph: playGlyph,
+          action: 'media_player.media_play_pause',
+          lblId: tw.btnPlayLblId,
+        },
+        {
+          id: tw.btnNextId!,
+          align: 'BOTTOM_RIGHT',
+          glyph: nextGlyph,
+          action: 'media_player.media_next_track',
+          lblId: undefined,
+        },
+      ];
+      for (const tb of transportBtns) {
+        lines.push(
+          '                  - button:',
+          `                      id: ${tb.id}`,
+          `                      align: ${tb.align}`,
+          '                      width: 31%',
+          `                      height: ${transportH}`,
+          `                      styles: ${STYLE_IDS.subpill}`,
+          '                      pressed:',
+          `                        styles: ${STYLE_IDS.subpillPressed}`,
+          ...(tb.lblId ? ['                      checked:', `                        styles: ${STYLE_IDS.indigoPill}`] : []),
+          ...(entityId
+            ? [
+                '                      on_short_click:',
+                '                        - homeassistant.action:',
+                `                            action: ${tb.action}`,
+                '                            data:',
+                `                              entity_id: ${quoteYamlString(entityId)}`,
+              ]
+            : []),
+          '                      widgets:',
+          '                        - label:',
+          ...(tb.lblId ? [`                            id: ${tb.lblId}`] : []),
+          '                            align: CENTER',
+          `                            text: "${tb.glyph}"`,
+          `                            text_font: ${MDI_FONT_TOKENS.sm.id}`
+        );
+      }
     }
   }
 
@@ -1724,6 +3914,7 @@ function buildSensorValueFormatterLinesFromOpts(
     );
   }
   lines.push(`${pad}}`, `${pad}${returnVal('x')}`);
+
   return lines;
 }
 
@@ -1758,9 +3949,14 @@ function buildTextSensorBadgeVisibilityLines(
 
 function buildHomeAssistantSensorsLines(
   subscriptions: EntitySubscription[],
-  wifiRefs: HeaderWifiRef[]
+  wifiRefs: HeaderWifiRef[],
+  hasClimateModal = false,
+  theme: ThemeMode = 'dark'
 ): string[] {
-  const attributeSubs = subscriptions.filter((sub) => sub.hasDimmer || sub.hasPositionedCover);
+  const p = THEME_PALETTES[theme];
+  const attributeSubs = subscriptions.filter(
+    (sub) => sub.hasDimmer || sub.hasColorTemp || sub.hasPositionedCover || sub.hasClimate || sub.hasFan || sub.hasMedia
+  );
   const lines: string[] = [];
 
   if (subscriptions.length > 0) {
@@ -1775,10 +3971,22 @@ function buildHomeAssistantSensorsLines(
     lines.push('    internal: true');
     lines.push('    on_value:');
 
-    if (sub.tracksTimestamps || sub.lightOnGlobalId) {
+    if (sub.tracksTimestamps || sub.lightOnGlobalId || sub.climateModeGlobalId || sub.fanOnGlobalId || sub.lockStateGlobalId || sub.mediaPlayingGlobalId) {
       lines.push('      - lambda: |-');
       if (sub.lightOnGlobalId) {
         lines.push(`          id(${sub.lightOnGlobalId}) = (x == "on");`);
+      }
+      if (sub.climateModeGlobalId) {
+        lines.push(`          id(${sub.climateModeGlobalId}) = x;`);
+      }
+      if (sub.fanOnGlobalId) {
+        lines.push(`          id(${sub.fanOnGlobalId}) = (x == "on");`);
+      }
+      if (sub.lockStateGlobalId) {
+        lines.push(`          id(${sub.lockStateGlobalId}) = x;`);
+      }
+      if (sub.mediaPlayingGlobalId) {
+        lines.push(`          id(${sub.mediaPlayingGlobalId}) = (x == "playing");`);
       }
       if (sub.tracksTimestamps) {
         if (sub.lastChangedGlobalId) {
@@ -2074,10 +4282,12 @@ function buildHomeAssistantSensorsLines(
         const isBinary = sub.entityId.startsWith('binary_sensor.');
         const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
         const unitText = isBinary ? '' : (tw.tile.options?.unit?.trim() ?? '');
+        const highlightActive = isBinary && Boolean(tw.tile.options?.highlightActiveAlert);
         lines.push(
           '      - lvgl.widget.update:',
           `          id: ${tw.cardId}`,
           '          state:',
+          ...(highlightActive ? ['            checked: !lambda \'return x == "on";\''] : []),
           `            disabled: !lambda 'return ${offlineExpr};'`
         );
         if (isBinary) {
@@ -2134,6 +4344,52 @@ function buildHomeAssistantSensorsLines(
               })
             );
           }
+        }
+        if (!isBinary && (tw.gaugeBarId || tw.arcId)) {
+          const gaugeMin = Math.round(tw.tile.options?.gaugeMin ?? 0);
+          const gaugeMax = Math.max(gaugeMin + 1, Math.round(tw.tile.options?.gaugeMax ?? 100));
+          const clampedLambda = `!lambda 'char *end = nullptr; float v = strtof(x.c_str(), &end); if (end == x.c_str() || !std::isfinite(v)) return ${gaugeMin}; int r = (int) roundf(v); return r < ${gaugeMin} ? ${gaugeMin} : (r > ${gaugeMax} ? ${gaugeMax} : r);'`;
+          if (tw.gaugeBarId) {
+            lines.push(
+              '      - lvgl.bar.update:',
+              `          id: ${tw.gaugeBarId}`,
+              `          value: ${clampedLambda}`
+            );
+          }
+          if (tw.arcId) {
+            lines.push(
+              '      - lvgl.arc.update:',
+              `          id: ${tw.arcId}`,
+              `          value: ${clampedLambda}`
+            );
+          }
+        }
+        if (
+          !isBinary &&
+          (tw.tile.options?.warnThreshold !== undefined ||
+            tw.tile.options?.critThreshold !== undefined)
+        ) {
+          const dir = tw.tile.options?.thresholdDirection ?? 'above';
+          const warnT = tw.tile.options?.warnThreshold;
+          const critT = tw.tile.options?.critThreshold;
+          const op = dir === 'below' ? '<=' : '>=';
+          const thresholdLambda = [
+            'char *end = nullptr;',
+            'float v = strtof(x.c_str(), &end);',
+            `if (end == x.c_str() || !std::isfinite(v)) return lv_color_hex(${toLvglHex(p.subPillBg)});`,
+            ...(critT !== undefined
+              ? [`if (v ${op} ${critT}f) return lv_color_hex(${toLvglHex(p.rose.softBg)});`]
+              : []),
+            ...(warnT !== undefined
+              ? [`if (v ${op} ${warnT}f) return lv_color_hex(${toLvglHex(p.amber.softBg)});`]
+              : []),
+            `return lv_color_hex(${toLvglHex(p.subPillBg)});`,
+          ].join(' ');
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.iconBoxId}`,
+            `          bg_color: !lambda '${thresholdLambda}'`
+          );
         }
       } else if (tw.tile.type === 'action') {
         const offlineExpr = isStatelessActionEntity(sub.entityId)
@@ -2206,6 +4462,194 @@ function buildHomeAssistantSensorsLines(
             );
           }
         }
+      } else if (tw.tile.type === 'climate') {
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          ...(tw.isCompact ? ['            checked: !lambda \'return x != "off";\''] : []),
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          '          text: !lambda |-',
+          `            if (${offlineExpr}) return std::string("${tw.unavailableGlyph}");`,
+          `            if (x == "heat") return std::string("${formatLvglGlyph(resolveMdiEntry('mdi:fire').codepoint)}");`,
+          `            if (x == "cool") return std::string("${formatLvglGlyph(resolveMdiEntry('mdi:snowflake').codepoint)}");`,
+          `            if (x == "auto" || x == "heat_cool") return std::string("${formatLvglGlyph(resolveMdiEntry('mdi:autorenew').codepoint)}");`,
+          `            if (x == "dry") return std::string("${formatLvglGlyph(resolveMdiEntry('mdi:water-percent').codepoint)}");`,
+          `            if (x == "fan_only") return std::string("${formatLvglGlyph(resolveMdiEntry('mdi:fan').codepoint)}");`,
+          `            if (x == "off") return std::string("${formatLvglGlyph(resolveMdiEntry('mdi:power').codepoint)}");`,
+          `            return std::string("${tw.normalGlyph}");`
+        );
+        if (tw.badgeLblId) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.badgeLblId}`,
+            '          text: !lambda |-',
+            `            if (${offlineExpr}) return std::string("N/A");`,
+            '            if (x == "heat") return std::string("HEAT");',
+            '            if (x == "cool") return std::string("COOL");',
+            '            if (x == "auto" || x == "heat_cool") return std::string("AUTO");',
+            '            if (x == "dry") return std::string("DRY");',
+            '            if (x == "fan_only") return std::string("FAN");',
+            '            return std::string("OFF");'
+          );
+        }
+        if (tw.modeBtnIds) {
+          for (const mb of tw.modeBtnIds) {
+            const matchExpr =
+              mb.mode === 'auto'
+                ? '(x == "auto" || x == "heat_cool")'
+                : `x == "${mb.mode}"`;
+            lines.push(
+              '      - lvgl.widget.update:',
+              `          id: ${mb.btnId}`,
+              '          state:',
+              `            checked: !lambda 'return ${matchExpr};'`
+            );
+          }
+        }
+      } else if (tw.tile.type === 'fan') {
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        const pctId = sub.fanPctGlobalId;
+        const fanOnGlyph = formatLvglGlyph(resolveMdiEntry('mdi:fan').codepoint);
+        const fanOffGlyph = formatLvglGlyph(resolveMdiEntry('mdi:fan-off').codepoint);
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          ...(tw.isCompact ? ['            checked: !lambda \'return x == "on";\''] : []),
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.iconBoxId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "on";\'',
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          `          text: !lambda 'if (${offlineExpr}) return std::string("${tw.unavailableGlyph}"); return (x == "on") ? std::string("${fanOnGlyph}") : std::string("${fanOffGlyph}");'`
+        );
+        if (tw.badgeBoxId) {
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.badgeBoxId}`,
+            '          state:',
+            '            checked: !lambda \'return x == "on";\''
+          );
+        }
+        if (tw.badgeLblId) {
+          const pctExpr = pctId ? `std::to_string(id(${pctId})) + "%"` : 'std::string("ON")';
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.badgeLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return (x == "on") ? (${pctExpr}) : std::string("OFF");'`
+          );
+        }
+        if (tw.subLblId) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.subLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return (x == "on") ? std::string("Running") : std::string("Off");'`
+          );
+        }
+        if (tw.sliderId && pctId) {
+          lines.push(
+            '      - lvgl.slider.update:',
+            `          id: ${tw.sliderId}`,
+            `          value: !lambda 'return (x == "on") ? id(${pctId}) : 0;'`
+          );
+        }
+      } else if (tw.tile.type === 'lock') {
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        const lockSafety = tw.tile.options?.safetyMode ?? 'hold';
+        const lockedGlyph = formatLvglGlyph(resolveMdiEntry('mdi:lock').codepoint);
+        const unlockedGlyph = formatLvglGlyph(resolveMdiEntry('mdi:lock-open-variant-outline').codepoint);
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "unlocked";\'',
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.iconBoxId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "unlocked";\'',
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          `          text: !lambda 'if (${offlineExpr}) return std::string("${tw.unavailableGlyph}"); return (x == "unlocked") ? std::string("${unlockedGlyph}") : std::string("${lockedGlyph}");'`
+        );
+        if (tw.badgeBoxId) {
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.badgeBoxId}`,
+            '          state:',
+            '            checked: !lambda \'return x == "unlocked";\''
+          );
+        }
+        if (tw.badgeLblId) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.badgeLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); if (x == "jammed") return std::string("JAMMED"); return (x == "unlocked") ? std::string("OPEN") : std::string("LOCKED");'`
+          );
+        }
+        if (tw.subLblId) {
+          const hint =
+            lockSafety === 'pin'
+              ? 'std::string("Tap for PIN")'
+              : lockSafety === 'hold'
+                ? '(x == "unlocked") ? std::string("Hold to lock") : std::string("Hold to unlock")'
+                : '(x == "unlocked") ? std::string("Tap to lock") : std::string("Tap to unlock")';
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.subLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("Unavailable"); return ${hint};'`
+          );
+        }
+      } else if (tw.tile.type === 'media') {
+        const offlineExpr = 'x == "unavailable" || x == "unknown" || x.empty()';
+        const playGlyph = formatLvglGlyph(resolveMdiEntry('mdi:play').codepoint);
+        const pauseGlyph = formatLvglGlyph(resolveMdiEntry('mdi:pause').codepoint);
+        lines.push(
+          '      - lvgl.widget.update:',
+          `          id: ${tw.cardId}`,
+          '          state:',
+          ...(tw.isCompact ? ['            checked: !lambda \'return x == "playing";\''] : []),
+          `            disabled: !lambda 'return ${offlineExpr};'`,
+          '      - lvgl.widget.update:',
+          `          id: ${tw.iconBoxId}`,
+          '          state:',
+          '            checked: !lambda \'return x == "playing";\'',
+          '      - lvgl.label.update:',
+          `          id: ${tw.iconLblId}`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${tw.unavailableGlyph}") : std::string("${tw.normalGlyph}");'`
+        );
+        if (tw.badgeBoxId) {
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.badgeBoxId}`,
+            '          state:',
+            '            checked: !lambda \'return x == "playing";\''
+          );
+        }
+        if (tw.badgeLblId) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.badgeLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("N/A"); return (x == "playing") ? std::string("PLAY") : std::string("PAUSE");'`
+          );
+        }
+        if (tw.btnPlayId && tw.btnPlayLblId) {
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.btnPlayId}`,
+            '          state:',
+            '            checked: !lambda \'return x == "playing";\'',
+            '      - lvgl.label.update:',
+            `          id: ${tw.btnPlayLblId}`,
+            `          text: !lambda 'return (x == "playing") ? std::string("${pauseGlyph}") : std::string("${playGlyph}");'`
+          );
+        }
       }
     }
 
@@ -2247,6 +4691,34 @@ function buildHomeAssistantSensorsLines(
             '      - lvgl.label.update:',
             `          id: ${hb.valLblId}`,
             `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return id(${onId}) ? (${onExpr}) : std::string("OFF");'`
+          );
+        } else if (hb.entityDomain === 'fan') {
+          const pctExpr = sub.fanPctGlobalId
+            ? `std::to_string(id(${sub.fanPctGlobalId})) + "%"`
+            : 'std::string("ON")';
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return (x == "on") ? (${pctExpr}) : std::string("OFF");'`
+          );
+        } else if (hb.entityDomain === 'lock') {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return (x == "unlocked") ? std::string("Open") : std::string("Locked");'`
+          );
+        } else if (hb.entityDomain === 'climate' && sub.climateTargetTempGlobalId) {
+          const tgtId = sub.climateTargetTempGlobalId;
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); char buf[16]; snprintf(buf, sizeof(buf), "%.1f°", id(${tgtId})); return std::string(buf);'`
+          );
+        } else if (hb.entityDomain === 'media_player') {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return (x == "playing") ? std::string("Play") : std::string("Pause");'`
           );
         } else if (
           hb.entityDomain === 'switch' ||
@@ -2320,6 +4792,88 @@ function buildHomeAssistantSensorsLines(
         '                id: dimmer_modal_slider',
         `                value: !lambda 'return id(${onId}) ? id(${brightId}) : 0;'`
       );
+    }
+
+    if (hasClimateModal && sub.hasClimate && sub.climateModeGlobalId) {
+      lines.push(
+        '      - if:',
+        '          condition:',
+        `            lambda: 'return id(active_climate_entity) == "${escapedEntity}";'`,
+        '          then:',
+        ...CLIMATE_MODAL_MODES.map((m) => [
+          '            - lvgl.widget.update:',
+          `                id: climate_modal_mode_${m}_btn`,
+          '                state:',
+          `                  checked: !lambda 'return id(${sub.climateModeGlobalId}) == "${m}";'`,
+        ]).flat()
+      );
+    }
+
+    if (sub.hasFan && sub.fanOscSensorId && sub.fanOscGlobalId) {
+      const oscId = sub.fanOscGlobalId;
+      lines.push(
+        '  - platform: homeassistant',
+        `    id: ${sub.fanOscSensorId}`,
+        `    entity_id: ${quoteYamlString(sub.entityId)}`,
+        '    attribute: oscillating',
+        '    internal: true',
+        '    on_value:',
+        '      - lambda: |-',
+        `          id(${oscId}) = (x == "True" || x == "true" || x == "1");`
+      );
+      for (const tw of sub.bindings) {
+        if (tw.tile.type === 'fan' && tw.btnOscId) {
+          lines.push(
+            '      - lvgl.widget.update:',
+            `          id: ${tw.btnOscId}`,
+            '          state:',
+            `            checked: !lambda 'return id(${oscId});'`
+          );
+        }
+      }
+    }
+
+    if (sub.hasFan && sub.fanPresetSensorId && sub.fanPresetGlobalId) {
+      const presetId = sub.fanPresetGlobalId;
+      lines.push(
+        '  - platform: homeassistant',
+        `    id: ${sub.fanPresetSensorId}`,
+        `    entity_id: ${quoteYamlString(sub.entityId)}`,
+        '    attribute: preset_mode',
+        '    internal: true',
+        '    on_value:',
+        '      - lambda: |-',
+        `          if (!x.empty() && x != "None" && x != "unavailable" && x != "unknown") id(${presetId}) = x;`
+      );
+      for (const tw of sub.bindings) {
+        if (tw.tile.type === 'fan' && tw.btnPresetLblId) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.btnPresetLblId}`,
+            `          text: !lambda 'return id(${presetId});'`
+          );
+        }
+      }
+    }
+
+    if (sub.hasMedia && sub.mediaTitleSensorId) {
+      lines.push(
+        '  - platform: homeassistant',
+        `    id: ${sub.mediaTitleSensorId}`,
+        `    entity_id: ${quoteYamlString(sub.entityId)}`,
+        '    attribute: media_title',
+        '    internal: true',
+        '    on_value:'
+      );
+      for (const tw of sub.bindings) {
+        if (tw.tile.type === 'media' && tw.subLblId) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${tw.subLblId}`,
+            '          text: !lambda \'return (x.empty() || x == "None" || x == "unknown" || x == "unavailable") ? std::string("Idle") : x;\''
+          );
+        }
+      }
     }
   }
 
@@ -2471,6 +5025,37 @@ function buildHomeAssistantSensorsLines(
         );
       }
 
+      if (sub.hasColorTemp && sub.colorTempSensorId && sub.colorTempGlobalId) {
+        const ctId = sub.colorTempGlobalId;
+        const escapedEntity = escapeCppString(sub.entityId);
+        lines.push(
+          '  - platform: homeassistant',
+          `    id: ${sub.colorTempSensorId}`,
+          `    entity_id: ${quoteYamlString(sub.entityId)}`,
+          '    attribute: color_temp_kelvin',
+          '    internal: true',
+          '    on_value:',
+          '      - if:',
+          '          condition:',
+          "            lambda: 'return std::isfinite(x);'",
+          '          then:',
+          '            - lambda: |-',
+          `                id(${ctId}) = std::max(1500, std::min(10000, (int) roundf(x)));`,
+          '            - if:',
+          '                condition:',
+          `                  lambda: 'return id(active_dimmer_entity) == "${escapedEntity}";'`,
+          '                then:',
+          '                  - lambda: |-',
+          `                      id(active_dimmer_kelvin) = id(${ctId});`,
+          '                  - lvgl.slider.update:',
+          '                      id: dimmer_modal_ct_slider',
+          `                      value: !lambda 'return id(${ctId});'`,
+          '                  - lvgl.label.update:',
+          '                      id: dimmer_modal_ct_val_lbl',
+          `                      text: !lambda 'return std::to_string(id(${ctId})) + "K";'`
+        );
+      }
+
       if (sub.hasPositionedCover && sub.coverPosSensorId && sub.coverPosGlobalId) {
         const posId = sub.coverPosGlobalId;
         const attrTsLines: string[] = [];
@@ -2549,6 +5134,191 @@ function buildHomeAssistantSensorsLines(
           )
         );
       }
+
+      if (
+        sub.hasClimate &&
+        sub.climateCurrTempSensorId &&
+        sub.climateCurrTempGlobalId &&
+        sub.climateTargetTempSensorId &&
+        sub.climateTargetTempGlobalId
+      ) {
+        const currId = sub.climateCurrTempGlobalId;
+        const tgtId = sub.climateTargetTempGlobalId;
+        const escapedEntity = escapeCppString(sub.entityId);
+        lines.push(
+          '  - platform: homeassistant',
+          `    id: ${sub.climateCurrTempSensorId}`,
+          `    entity_id: ${quoteYamlString(sub.entityId)}`,
+          '    attribute: current_temperature',
+          '    internal: true',
+          '    on_value:',
+          '      - if:',
+          '          condition:',
+          "            lambda: 'return std::isfinite(x);'",
+          '          then:',
+          '            - lambda: |-',
+          `                id(${currId}) = x;`
+        );
+        for (const tw of sub.bindings) {
+          if (tw.tile.type !== 'climate' || tw.isCompact || !tw.subLblId) {
+            continue;
+          }
+          const unitText = tw.tile.options?.unit ?? '°C';
+          lines.push(
+            '            - lvgl.label.update:',
+            `                id: ${tw.subLblId}`,
+            `                text: !lambda 'char buf[24]; snprintf(buf, sizeof(buf), "Now %.1f", id(${currId})); return std::string(buf) + "${escapeCppString(unitText)}";'`
+          );
+        }
+        if (hasClimateModal) {
+          lines.push(
+            '            - if:',
+            '                condition:',
+            `                  lambda: 'return id(active_climate_entity) == "${escapedEntity}";'`,
+            '                then:',
+            '                  - lvgl.label.update:',
+            '                      id: climate_modal_curr_lbl',
+            `                      text: !lambda 'char buf[24]; snprintf(buf, sizeof(buf), "Now %.1f", id(${currId})); return std::string(buf) + id(active_climate_unit);'`
+          );
+        }
+
+        lines.push(
+          '  - platform: homeassistant',
+          `    id: ${sub.climateTargetTempSensorId}`,
+          `    entity_id: ${quoteYamlString(sub.entityId)}`,
+          '    attribute: temperature',
+          '    internal: true',
+          '    on_value:',
+          '      - if:',
+          '          condition:',
+          "            lambda: 'return std::isfinite(x);'",
+          '          then:',
+          '            - lambda: |-',
+          `                id(${tgtId}) = x;`
+        );
+        for (const tw of sub.bindings) {
+          if (tw.tile.type !== 'climate') {
+            continue;
+          }
+          const unitText = tw.tile.options?.unit ?? '°C';
+          if (tw.isCompact && tw.subLblId) {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${tw.subLblId}`,
+              `                text: !lambda 'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(${tgtId})); return std::string(buf) + "${escapeCppString(unitText)}";'`
+            );
+          }
+          if (tw.valueLblId) {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${tw.valueLblId}`,
+              `                text: !lambda 'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(${tgtId})); return std::string(buf) + "°";'`
+            );
+          }
+          if (tw.arcId) {
+            lines.push(
+              '            - lvgl.arc.update:',
+              `                id: ${tw.arcId}`,
+              `                value: !lambda 'return (int) roundf(id(${tgtId}) * 10.0f);'`
+            );
+          }
+        }
+        if (hasClimateModal) {
+          lines.push(
+            '            - if:',
+            '                condition:',
+            `                  lambda: 'return id(active_climate_entity) == "${escapedEntity}";'`,
+            '                then:',
+            '                  - lambda: |-',
+            `                      id(active_climate_target_tenths) = (int) roundf(id(${tgtId}) * 10.0f);`,
+            '                  - lvgl.arc.update:',
+            '                      id: climate_modal_arc',
+            "                      value: !lambda 'return id(active_climate_target_tenths);'",
+            '                  - lvgl.label.update:',
+            '                      id: climate_modal_target_lbl',
+            '                      text: !lambda \'char buf[16]; snprintf(buf, sizeof(buf), "%.1f", id(active_climate_target_tenths) / 10.0f); return std::string(buf) + "°";\''
+          );
+        }
+      }
+
+      if (sub.hasFan && sub.fanPctSensorId && sub.fanPctGlobalId) {
+        const pctId = sub.fanPctGlobalId;
+        const onId = sub.fanOnGlobalId;
+        lines.push(
+          '  - platform: homeassistant',
+          `    id: ${sub.fanPctSensorId}`,
+          `    entity_id: ${quoteYamlString(sub.entityId)}`,
+          '    attribute: percentage',
+          '    internal: true',
+          '    on_value:',
+          '      - if:',
+          '          condition:',
+          "            lambda: 'return std::isfinite(x);'",
+          '          then:',
+          '            - lambda: |-',
+          `                id(${pctId}) = std::max(0, std::min(100, (int) roundf(x)));`
+        );
+        for (const tw of sub.bindings) {
+          if (tw.tile.type !== 'fan') {
+            continue;
+          }
+          if (tw.badgeLblId) {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${tw.badgeLblId}`,
+              onId
+                ? `                text: !lambda 'return id(${onId}) ? (std::to_string(id(${pctId})) + "%") : std::string("OFF");'`
+                : `                text: !lambda 'return std::to_string(id(${pctId})) + "%";'`
+            );
+          }
+          if (tw.sliderId) {
+            lines.push(
+              '            - lvgl.slider.update:',
+              `                id: ${tw.sliderId}`,
+              onId
+                ? `                value: !lambda 'return id(${onId}) ? id(${pctId}) : 0;'`
+                : `                value: !lambda 'return id(${pctId});'`
+            );
+          }
+        }
+      }
+
+      if (sub.hasMedia && sub.mediaVolSensorId && sub.mediaVolGlobalId) {
+        const volId = sub.mediaVolGlobalId;
+        lines.push(
+          '  - platform: homeassistant',
+          `    id: ${sub.mediaVolSensorId}`,
+          `    entity_id: ${quoteYamlString(sub.entityId)}`,
+          '    attribute: volume_level',
+          '    internal: true',
+          '    on_value:',
+          '      - if:',
+          '          condition:',
+          "            lambda: 'return std::isfinite(x);'",
+          '          then:',
+          '            - lambda: |-',
+          `                id(${volId}) = std::max(0, std::min(100, (int) roundf(x * 100.0f)));`
+        );
+        for (const tw of sub.bindings) {
+          if (tw.tile.type !== 'media') {
+            continue;
+          }
+          if (tw.sliderId) {
+            lines.push(
+              '            - lvgl.slider.update:',
+              `                id: ${tw.sliderId}`,
+              `                value: !lambda 'return id(${volId});'`
+            );
+          }
+          if (tw.valueLblId) {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${tw.valueLblId}`,
+              `                text: !lambda 'return std::to_string(id(${volId})) + "%";'`
+            );
+          }
+        }
+      }
     }
   }
 
@@ -2559,7 +5329,13 @@ function buildHeaderWidgetsLines(
   hw: HeaderPageWidgets,
   geometry: CanvasGeometry,
   palette: ThemePalette,
-  subscriptionsByEntity: ReadonlyMap<string, EntitySubscription>
+  subscriptionsByEntity: ReadonlyMap<string, EntitySubscription>,
+  pageNav?: {
+    pageIndex: number;
+    pageCount: number;
+    headerItemCount: number;
+    pageIds: string[];
+  }
 ): string[] {
   const lines: string[] = [
     '        - obj:',
@@ -2631,6 +5407,94 @@ function buildHeaderWidgetsLines(
       '                  border_width: 0',
       '                  clickable: false',
       '                  scrollable: false'
+    );
+  }
+
+  if (pageNav && pageNav.pageCount > 1) {
+    const prevGlyph = formatLvglGlyph(resolveMdiEntry('mdi:chevron-left').codepoint);
+    const nextGlyph = formatLvglGlyph(resolveMdiEntry('mdi:chevron-right').codepoint);
+    lines.push(
+      '              - obj:',
+      '                  height: 22',
+      '                  width: SIZE_CONTENT',
+      '                  bg_opa: TRANSP',
+      '                  border_width: 0',
+      '                  scrollable: false',
+      '                  clickable: false',
+      '                  layout:',
+      '                    type: FLEX',
+      '                    flex_flow: ROW',
+      '                    flex_align_main: CENTER',
+      '                    flex_align_cross: CENTER',
+      '                    pad_column: 4',
+      '                  widgets:',
+      '                    - button:',
+      '                        width: 18',
+      '                        height: 18',
+      `                        radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+      `                        styles: ${STYLE_IDS.subpill}`,
+      '                        pressed:',
+      `                          styles: ${STYLE_IDS.subpillPressed}`,
+      '                        on_short_click:',
+      '                          - lvgl.page.previous:',
+      '                              animation: OVER_RIGHT',
+      '                              time: 220ms',
+      '                        widgets:',
+      '                          - label:',
+      '                              align: CENTER',
+      `                              text: "${prevGlyph}"`,
+      `                              text_font: ${MDI_FONT_TOKENS.xs.id}`
+    );
+
+    if (pageNav.pageCount <= 4 && pageNav.headerItemCount < 3) {
+      for (let idx = 0; idx < pageNav.pageCount; idx += 1) {
+        const isCurrent = idx === pageNav.pageIndex;
+        const targetPageId = pageNav.pageIds[idx];
+        lines.push(
+          '                    - button:',
+          `                        width: ${isCurrent ? 6 : 4}`,
+          `                        height: ${isCurrent ? 6 : 4}`,
+          `                        radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+          `                        bg_color: ${toLvglHex(isCurrent ? palette.headerText : palette.headerMutedText)}`,
+          `                        bg_opa: ${isCurrent ? 'COVER' : '45%'}`,
+          '                        border_width: 0',
+          ...(targetPageId
+            ? [
+                '                        on_short_click:',
+                '                          - lvgl.page.show:',
+                `                              id: ${targetPageId}`,
+                `                              animation: ${idx > pageNav.pageIndex ? 'OVER_LEFT' : 'OVER_RIGHT'}`,
+                '                              time: 220ms',
+              ]
+            : [])
+        );
+      }
+    } else {
+      lines.push(
+        '                    - label:',
+        `                        text: "${pageNav.pageIndex + 1}/${pageNav.pageCount}"`,
+        `                        text_font: ${INTER_FONT_TOKENS.caption.id}`,
+        `                        text_color: ${toLvglHex(palette.headerMutedText)}`
+      );
+    }
+
+    lines.push(
+      '                    - button:',
+      '                        width: 18',
+      '                        height: 18',
+      `                        radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+      `                        styles: ${STYLE_IDS.subpill}`,
+      '                        pressed:',
+      `                          styles: ${STYLE_IDS.subpillPressed}`,
+      '                        on_short_click:',
+      '                          - lvgl.page.next:',
+      '                              animation: OVER_LEFT',
+      '                              time: 220ms',
+      '                        widgets:',
+      '                          - label:',
+      '                              align: CENTER',
+      `                              text: "${nextGlyph}"`,
+      `                              text_font: ${MDI_FONT_TOKENS.xs.id}`
     );
   }
 
@@ -2876,6 +5740,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     'panel_wifi_signal',
     'active_dimmer_entity',
     'active_dimmer_is_on',
+    'active_dimmer_kelvin',
     'header_status_dot',
     'header_clock_label',
     'dimmer_modal_backdrop',
@@ -2888,13 +5753,62 @@ export function generatePanelYaml(project: CanvasProject): string {
     'dimmer_modal_power_lbl',
     'dimmer_modal_slider',
     'dimmer_modal_close_btn',
+    'dimmer_modal_ct_group',
+    'dimmer_modal_ct_val_lbl',
+    'dimmer_modal_ct_slider',
+    'dimmer_modal_rgb_group',
+    'active_climate_entity',
+    'active_climate_target_tenths',
+    'active_climate_step_tenths',
+    'active_climate_min_tenths',
+    'active_climate_max_tenths',
+    'active_climate_unit',
+    'climate_modal_backdrop',
+    'climate_modal_overlay',
+    'climate_modal_icon_box',
+    'climate_modal_icon_lbl',
+    'climate_modal_title_lbl',
+    'climate_modal_curr_lbl',
+    'climate_modal_close_btn',
+    'climate_modal_minus_btn',
+    'climate_modal_arc',
+    'climate_modal_target_lbl',
+    'climate_modal_plus_btn',
+    'climate_modal_mode_heat_btn',
+    'climate_modal_mode_cool_btn',
+    'climate_modal_mode_auto_btn',
+    'climate_modal_mode_off_btn',
+    'pin_target_entity',
+    'pin_target_action',
+    'pin_entry_buffer',
+    'pin_modal_backdrop',
+    'pin_modal_overlay',
+    'pin_modal_icon_box',
+    'pin_modal_title_lbl',
+    'pin_modal_sub_lbl',
+    'pin_modal_close_btn',
+    'pin_modal_clear_btn',
+    'pin_modal_back_btn',
+    'pin_modal_dot_0',
+    'pin_modal_dot_1',
+    'pin_modal_dot_2',
+    'pin_modal_dot_3',
     ...Object.values(STYLE_IDS),
     ...Object.values(INTER_FONT_TOKENS).map((t) => t.id),
     ...Object.values(MDI_FONT_TOKENS).map((t) => t.id),
   ];
 
   const registry = new IdRegistry(reservedIds);
-  const pageIds: string[] = [];
+  const pageIds: string[] = project.pages.map((page) =>
+    registry.allocate('page', page.id || page.name)
+  );
+  const pageIdMap = new Map<string, string>();
+  const pageNameMap = new Map<string, string>();
+  project.pages.forEach((page, index) => {
+    pageIdMap.set(page.id, pageIds[index]);
+    pageNameMap.set(page.id, page.name);
+  });
+  const hasMultiplePages = project.pages.length > 1;
   const pageTileWidgets: TileWidgetIds[][] = [];
   const pageHeaderWidgets: HeaderPageWidgets[] = [];
   const allTileWidgets: TileWidgetIds[] = [];
@@ -2911,7 +5825,12 @@ export function generatePanelYaml(project: CanvasProject): string {
         entityId,
         stateSensorId: registry.allocate('ha_state', entityId),
         hasDimmer: false,
+        hasColorTemp: false,
         hasPositionedCover: false,
+        hasClimate: false,
+        hasFan: false,
+        hasLock: false,
+        hasMedia: false,
         tracksTimestamps: false,
         isOfflineExpr: isStatelessActionEntity(entityId)
           ? 'x == "unavailable"'
@@ -2926,8 +5845,6 @@ export function generatePanelYaml(project: CanvasProject): string {
 
   for (let pIdx = 0; pIdx < project.pages.length; pIdx += 1) {
     const page = project.pages[pIdx];
-    const pageId = registry.allocate('page', page.id || page.name);
-    pageIds.push(pageId);
 
     if (project.showHeader) {
       let apiIndicatorId: string | undefined;
@@ -3103,7 +6020,7 @@ export function generatePanelYaml(project: CanvasProject): string {
         badgeVisibleOnline,
       };
 
-      if (tile.type === 'toggle' || tile.type === 'dimmer' || tile.type === 'action') {
+      if (tile.type === 'toggle' || tile.type === 'dimmer' || tile.type === 'action' || tile.type === 'page_nav') {
         tw.badgeBoxId = registry.allocate('badge_box', tileTag);
         tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
         if (subtitleContent !== 'none') {
@@ -3133,6 +6050,82 @@ export function generatePanelYaml(project: CanvasProject): string {
         if (badgeContent !== 'default' && badgeContent !== 'none') {
           tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
         }
+        const isBinary = Boolean(tile.entityId?.trim().startsWith('binary_sensor.'));
+        if (!isBinary) {
+          if (tile.options?.gaugeType === 'bar') {
+            tw.gaugeBarId = registry.allocate('bar', tileTag);
+          } else if (tile.options?.gaugeType === 'arc') {
+            tw.arcId = registry.allocate('arc', tileTag);
+          }
+        }
+      } else if (tile.type === 'climate') {
+        if (isCompact || isLarge) {
+          tw.badgeBoxId = registry.allocate('badge_box', tileTag);
+          tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
+        }
+        if (subtitleContent !== 'none') {
+          tw.subLblId = registry.allocate('sub_lbl', tileTag);
+        }
+        if (!isCompact) {
+          tw.valueLblId = registry.allocate('val_lbl', tileTag);
+          tw.btnTempDownId = registry.allocate('btn_down', tileTag);
+          tw.btnTempUpId = registry.allocate('btn_up', tileTag);
+          const hvacModes = (
+            tile.options?.hvacModes && tile.options.hvacModes.length > 0
+              ? tile.options.hvacModes
+              : ['heat', 'cool', 'auto', 'off']
+          ).slice(0, 4);
+          tw.modeBtnIds = hvacModes.map((mode) => ({
+            mode,
+            btnId: registry.allocate(`btn_${mode}`, tileTag),
+          }));
+        }
+        if (isLarge) {
+          tw.arcId = registry.allocate('arc', tileTag);
+        }
+      } else if (tile.type === 'fan') {
+        tw.badgeBoxId = registry.allocate('badge_box', tileTag);
+        tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
+        if (subtitleContent !== 'none') {
+          tw.subLblId = registry.allocate('sub_lbl', tileTag);
+        }
+        const supportsSpeed = tile.options?.supportsSpeed ?? true;
+        if (!isCompact && supportsSpeed) {
+          tw.sliderId = registry.allocate('slider', tileTag);
+        }
+        if (!isCompact && (isLarge || !supportsSpeed)) {
+          if (tile.options?.supportsOscillate) {
+            tw.btnOscId = registry.allocate('btn_osc', tileTag);
+          }
+          if ((tile.options?.presetModes?.length ?? 0) > 0) {
+            tw.btnPresetId = registry.allocate('btn_preset', tileTag);
+            tw.btnPresetLblId = registry.allocate('btn_preset_lbl', tileTag);
+          }
+        }
+      } else if (tile.type === 'lock') {
+        tw.badgeBoxId = registry.allocate('badge_box', tileTag);
+        tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
+        if (subtitleContent !== 'none') {
+          tw.subLblId = registry.allocate('sub_lbl', tileTag);
+        }
+      } else if (tile.type === 'media') {
+        tw.badgeBoxId = registry.allocate('badge_box', tileTag);
+        tw.badgeLblId = registry.allocate('badge_lbl', tileTag);
+        if (subtitleContent !== 'none') {
+          tw.subLblId = registry.allocate('sub_lbl', tileTag);
+        }
+        if (!isCompact) {
+          tw.btnPrevId = registry.allocate('btn_prev', tileTag);
+          tw.btnPlayId = registry.allocate('btn_play', tileTag);
+          tw.btnPlayLblId = registry.allocate('btn_play_lbl', tileTag);
+          tw.btnNextId = registry.allocate('btn_next', tileTag);
+          if (isLarge) {
+            tw.btnMuteId = registry.allocate('btn_mute', tileTag);
+            tw.btnMuteLblId = registry.allocate('btn_mute_lbl', tileTag);
+            tw.sliderId = registry.allocate('slider', tileTag);
+            tw.valueLblId = registry.allocate('val_lbl', tileTag);
+          }
+        }
       }
 
       widgetsForPage.push(tw);
@@ -3149,10 +6142,45 @@ export function generatePanelYaml(project: CanvasProject): string {
           sub.lightOnGlobalId = registry.allocate('light_on', entityId);
           sub.brightnessSensorId = registry.allocate('ha_bright', entityId);
         }
+        if (tile.type === 'dimmer' && tile.options?.supportsColorTemp && !sub.hasColorTemp) {
+          sub.hasColorTemp = true;
+          sub.colorTempGlobalId = registry.allocate('color_k', entityId);
+          sub.colorTempSensorId = registry.allocate('ha_kelvin', entityId);
+        }
         if (tile.type === 'cover' && supportsPosition && !sub.hasPositionedCover) {
           sub.hasPositionedCover = true;
           sub.coverPosGlobalId = registry.allocate('cover_pos', entityId);
           sub.coverPosSensorId = registry.allocate('ha_pos', entityId);
+        }
+        if (tile.type === 'climate' && !sub.hasClimate) {
+          sub.hasClimate = true;
+          sub.climateCurrTempGlobalId = registry.allocate('clim_curr', entityId);
+          sub.climateTargetTempGlobalId = registry.allocate('clim_tgt', entityId);
+          sub.climateModeGlobalId = registry.allocate('clim_mode', entityId);
+          sub.climateCurrTempSensorId = registry.allocate('ha_curr_t', entityId);
+          sub.climateTargetTempSensorId = registry.allocate('ha_tgt_t', entityId);
+        }
+        if (tile.type === 'fan' && !sub.hasFan) {
+          sub.hasFan = true;
+          sub.fanOnGlobalId = registry.allocate('fan_on', entityId);
+          sub.fanPctGlobalId = registry.allocate('fan_pct', entityId);
+          sub.fanOscGlobalId = registry.allocate('fan_osc', entityId);
+          sub.fanPresetGlobalId = registry.allocate('fan_preset', entityId);
+          sub.fanPctSensorId = registry.allocate('ha_fan_pct', entityId);
+          sub.fanOscSensorId = registry.allocate('ha_fan_osc', entityId);
+          sub.fanPresetSensorId = registry.allocate('ha_fan_preset', entityId);
+        }
+        if (tile.type === 'lock' && !sub.hasLock) {
+          sub.hasLock = true;
+          sub.lockStateGlobalId = registry.allocate('lock_st', entityId);
+        }
+        if (tile.type === 'media' && !sub.hasMedia) {
+          sub.hasMedia = true;
+          sub.mediaPlayingGlobalId = registry.allocate('media_play', entityId);
+          sub.mediaVolGlobalId = registry.allocate('media_vol', entityId);
+          sub.mediaMutedGlobalId = registry.allocate('media_mute', entityId);
+          sub.mediaTitleSensorId = registry.allocate('ha_media_t', entityId);
+          sub.mediaVolSensorId = registry.allocate('ha_media_v', entityId);
         }
         if (tileUsesTimestamp(tile)) {
           if (!sub.tracksTimestamps) {
@@ -3181,6 +6209,14 @@ export function generatePanelYaml(project: CanvasProject): string {
   }
 
   const subscriptions = Array.from(subscriptionsByEntity.values());
+  const hasClimateModal = allTileWidgets.some((tw) => tw.tile.type === 'climate' && tw.isCompact);
+  const hasDimmerColorTemp = allTileWidgets.some(
+    (tw) => tw.tile.type === 'dimmer' && Boolean(tw.tile.options?.supportsColorTemp)
+  );
+  const hasDimmerRgb = allTileWidgets.some(
+    (tw) => tw.tile.type === 'dimmer' && Boolean(tw.tile.options?.supportsRgb)
+  );
+  const hasPinModal = allTileWidgets.some((tw) => tw.tile.options?.safetyMode === 'pin');
   const { extraTextGlyphs, mdiGlyphs, mdiFonts } = collectProjectFontsAndGlyphs(
     project,
     allTileWidgets,
@@ -3254,6 +6290,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     '# Compilable ESPHome + LVGL firmware configuration',
     '# ============================================================================',
     '',
+    ...(hasPinModal ? ['substitutions:', '  panel_pin: !secret panel_pin', ''] : []),
     'esphome:',
     `  name: ${project.deviceName}`,
     `  friendly_name: ${quoteYamlString(project.name)}`,
@@ -3510,7 +6547,59 @@ export function generatePanelYaml(project: CanvasProject): string {
     '  - id: active_dimmer_is_on',
     '    type: bool',
     '    restore_value: false',
-    "    initial_value: 'false'"
+    "    initial_value: 'false'",
+    ...(hasDimmerColorTemp
+      ? [
+          '  - id: active_dimmer_kelvin',
+          '    type: int',
+          '    restore_value: false',
+          "    initial_value: '3200'",
+        ]
+      : []),
+    ...(hasClimateModal
+      ? [
+          '  - id: active_climate_entity',
+          '    type: std::string',
+          '    restore_value: false',
+          "    initial_value: '\"\"'",
+          '  - id: active_climate_target_tenths',
+          '    type: int',
+          '    restore_value: false',
+          "    initial_value: '215'",
+          '  - id: active_climate_step_tenths',
+          '    type: int',
+          '    restore_value: false',
+          "    initial_value: '5'",
+          '  - id: active_climate_min_tenths',
+          '    type: int',
+          '    restore_value: false',
+          "    initial_value: '160'",
+          '  - id: active_climate_max_tenths',
+          '    type: int',
+          '    restore_value: false',
+          "    initial_value: '300'",
+          '  - id: active_climate_unit',
+          '    type: std::string',
+          '    restore_value: false',
+          "    initial_value: '\"°C\"'",
+        ]
+      : []),
+    ...(hasPinModal
+      ? [
+          '  - id: pin_target_entity',
+          '    type: std::string',
+          '    restore_value: false',
+          "    initial_value: '\"\"'",
+          '  - id: pin_target_action',
+          '    type: std::string',
+          '    restore_value: false',
+          "    initial_value: '\"\"'",
+          '  - id: pin_entry_buffer',
+          '    type: std::string',
+          '    restore_value: false',
+          "    initial_value: '\"\"'",
+        ]
+      : [])
   );
 
   for (const sub of subscriptions) {
@@ -3533,6 +6622,14 @@ export function generatePanelYaml(project: CanvasProject): string {
           "    initial_value: 'false'"
         );
       }
+      if (sub.colorTempGlobalId) {
+        lines.push(
+          `  - id: ${sub.colorTempGlobalId}`,
+          '    type: int',
+          '    restore_value: false',
+          "    initial_value: '3200'"
+        );
+      }
     }
     if (sub.coverPosGlobalId) {
       lines.push(
@@ -3540,6 +6637,71 @@ export function generatePanelYaml(project: CanvasProject): string {
         '    type: int',
         '    restore_value: false',
         "    initial_value: '65'"
+      );
+    }
+    if (
+      sub.hasClimate &&
+      sub.climateCurrTempGlobalId &&
+      sub.climateTargetTempGlobalId &&
+      sub.climateModeGlobalId
+    ) {
+      lines.push(
+        `  - id: ${sub.climateCurrTempGlobalId}`,
+        '    type: float',
+        '    restore_value: false',
+        "    initial_value: '21.5'",
+        `  - id: ${sub.climateTargetTempGlobalId}`,
+        '    type: float',
+        '    restore_value: false',
+        "    initial_value: '21.5'",
+        `  - id: ${sub.climateModeGlobalId}`,
+        '    type: std::string',
+        '    restore_value: false',
+        "    initial_value: '\"heat\"'"
+      );
+    }
+    if (sub.hasFan && sub.fanOnGlobalId && sub.fanPctGlobalId && sub.fanOscGlobalId && sub.fanPresetGlobalId) {
+      lines.push(
+        `  - id: ${sub.fanOnGlobalId}`,
+        '    type: bool',
+        '    restore_value: false',
+        "    initial_value: 'false'",
+        `  - id: ${sub.fanPctGlobalId}`,
+        '    type: int',
+        '    restore_value: false',
+        "    initial_value: '66'",
+        `  - id: ${sub.fanOscGlobalId}`,
+        '    type: bool',
+        '    restore_value: false',
+        "    initial_value: 'false'",
+        `  - id: ${sub.fanPresetGlobalId}`,
+        '    type: std::string',
+        '    restore_value: false',
+        "    initial_value: '\"\"'"
+      );
+    }
+    if (sub.hasLock && sub.lockStateGlobalId) {
+      lines.push(
+        `  - id: ${sub.lockStateGlobalId}`,
+        '    type: std::string',
+        '    restore_value: false',
+        "    initial_value: '\"locked\"'"
+      );
+    }
+    if (sub.hasMedia && sub.mediaPlayingGlobalId && sub.mediaVolGlobalId && sub.mediaMutedGlobalId) {
+      lines.push(
+        `  - id: ${sub.mediaPlayingGlobalId}`,
+        '    type: bool',
+        '    restore_value: false',
+        "    initial_value: 'false'",
+        `  - id: ${sub.mediaVolGlobalId}`,
+        '    type: int',
+        '    restore_value: false',
+        "    initial_value: '45'",
+        `  - id: ${sub.mediaMutedGlobalId}`,
+        '    type: bool',
+        '    restore_value: false',
+        "    initial_value: 'false'"
       );
     }
     if (sub.tracksTimestamps && sub.hasStateGlobalId && sub.isOfflineGlobalId && sub.prevStateGlobalId) {
@@ -3612,7 +6774,8 @@ export function generatePanelYaml(project: CanvasProject): string {
     '  touchscreens:',
     '    - touchscreen_id: panel_touch',
     `      long_press_time: ${INTERACTION_TOKENS.longPressMs}ms`,
-    '  buffer_size: 100%'
+    '  buffer_size: 100%',
+    ...(hasMultiplePages ? ['  page_wrap: true'] : [])
   );
 
   if (hasIdleSleep) {
@@ -3628,7 +6791,14 @@ export function generatePanelYaml(project: CanvasProject): string {
   lines.push('  style_definitions:');
   lines.push(...buildStyleDefinitionsLines(theme));
 
-  lines.push(...buildTopLayerDimmerModal(geometry, theme));
+  lines.push(
+    ...buildTopLayerDimmerModal(geometry, theme, {
+      hasClimateModal,
+      hasDimmerColorTemp,
+      hasDimmerRgb,
+      hasPinModal,
+    })
+  );
 
   lines.push('  pages:');
 
@@ -3640,6 +6810,20 @@ export function generatePanelYaml(project: CanvasProject): string {
       `    - id: ${pageId}`,
       `      styles: ${STYLE_IDS.screen}`,
       '      scrollable: false',
+      ...(hasMultiplePages
+        ? [
+            '      on_swipe_left:',
+            "        - lambda: 'lv_indev_wait_release(lv_indev_get_act());'",
+            '        - lvgl.page.next:',
+            '            animation: OVER_LEFT',
+            '            time: 220ms',
+            '      on_swipe_right:',
+            "        - lambda: 'lv_indev_wait_release(lv_indev_get_act());'",
+            '        - lvgl.page.previous:',
+            '            animation: OVER_RIGHT',
+            '            time: 220ms',
+          ]
+        : []),
       '      widgets:'
     );
 
@@ -3649,7 +6833,15 @@ export function generatePanelYaml(project: CanvasProject): string {
           pageHeaderWidgets[pIdx],
           geometry,
           palette,
-          subscriptionsByEntity
+          subscriptionsByEntity,
+          hasMultiplePages
+            ? {
+                pageIndex: pIdx,
+                pageCount: project.pages.length,
+                headerItemCount: headerConfig.items.length,
+                pageIds,
+              }
+            : undefined
         )
       );
     }
@@ -3680,12 +6872,22 @@ export function generatePanelYaml(project: CanvasProject): string {
       lines.push('            widgets:');
       for (const tw of widgets) {
         const sub = tw.tile.entityId ? subscriptionsByEntity.get(tw.tile.entityId.trim()) : undefined;
-        lines.push(...buildTileWidgetLines(tw, geometry, theme, sub));
+        lines.push(
+          ...buildTileWidgetLines(tw, geometry, theme, sub, {
+            hasMultiplePages,
+            pageIdMap,
+            pageNameMap,
+            firstLvglPageId: pageIds[0],
+            secondPageName: project.pages[1]?.name,
+            projectHasDimmerColorTemp: hasDimmerColorTemp,
+            projectHasDimmerRgb: hasDimmerRgb,
+          })
+        );
       }
     }
   }
 
-  lines.push(...buildHomeAssistantSensorsLines(subscriptions, allHeaderWifiRefs));
+  lines.push(...buildHomeAssistantSensorsLines(subscriptions, allHeaderWifiRefs, hasClimateModal, theme));
 
   return lines.join('\n');
 }

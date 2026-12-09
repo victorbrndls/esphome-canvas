@@ -30,7 +30,9 @@ import {
   HeaderWifiDisplay,
   HeaderWifiVisibility,
   MAX_HEADER_ITEMS,
+  SensorGaugeType,
   ThemeMode,
+  ThresholdDirection,
   TileInstance,
   TileOptions,
   TileSizePreset,
@@ -62,6 +64,7 @@ import {
   getTileSizePreset,
   resolveResizePlacement,
 } from '../../utils/gridLayout';
+import { resolveEntityTileBlueprint } from '../../utils/tileCatalog';
 import { downloadPanelYaml } from '../../utils/firmwareExport';
 import { extractEntityDomain, tileUsesTimestamp } from '../../utils/haEntityHelpers';
 import {
@@ -104,6 +107,11 @@ const TILE_TYPE_LABELS: Record<TileInstance['type'], string> = {
   cover: 'Blind / Cover',
   sensor: 'Sensor',
   action: 'Action / Trigger',
+  page_nav: 'Page Navigation',
+  climate: 'Thermostat',
+  fan: 'Fan',
+  lock: 'Lock',
+  media: 'Media Player',
 };
 
 export function RightSidebar({
@@ -147,8 +155,15 @@ export function RightSidebar({
     setHeaderIconPickerItemId(null);
   }, [project.id]);
 
+  const allProjectTiles = useMemo(
+    () => project.pages.flatMap((page) => page.tiles),
+    [project.pages]
+  );
   const liveYaml = useMemo(() => generatePanelYaml(project), [project]);
-  const { minCols, minRows } = useMemo(() => getMinimumGridForTiles(tiles), [tiles]);
+  const { minCols, minRows } = useMemo(
+    () => getMinimumGridForTiles(allProjectTiles),
+    [allProjectTiles]
+  );
 
   const handleCopyYaml = async () => {
     try {
@@ -265,54 +280,64 @@ export function RightSidebar({
         </div>
 
         {/* Entity ID */}
-        <div>
-          <label htmlFor="tile-entity-input" className="block text-xs font-medium text-[#f2f3f5]/82">
-            Entity ID
-          </label>
-          <input
-            id="tile-entity-input"
-            type="text"
-            list="mock-ha-entities-datalist"
-            value={tile.entityId ?? ''}
-            placeholder="e.g. light.living_room_ceiling"
-            onChange={(event) => {
-              const nextEntityId = event.target.value;
-              const matched = catalogEntities.find((entity) => entity.entityId === nextEntityId.trim());
-              onUpdateTile(tile.id, (prev) => {
-                const updated: TileInstance = {
-                  ...prev,
-                  entityId: nextEntityId || undefined,
-                };
-                if (!matched) {
+        {tile.type !== 'page_nav' && (
+          <div>
+            <label htmlFor="tile-entity-input" className="block text-xs font-medium text-[#f2f3f5]/82">
+              Entity ID
+            </label>
+            <input
+              id="tile-entity-input"
+              type="text"
+              list="mock-ha-entities-datalist"
+              value={tile.entityId ?? ''}
+              placeholder="e.g. light.living_room_ceiling"
+              onChange={(event) => {
+                const nextEntityId = event.target.value;
+                const matched = catalogEntities.find((entity) => entity.entityId === nextEntityId.trim());
+                onUpdateTile(tile.id, (prev) => {
+                  const updated: TileInstance = {
+                    ...prev,
+                    entityId: nextEntityId || undefined,
+                  };
+                  if (!matched) {
+                    return updated;
+                  }
+                  if (prev.type === 'sensor') {
+                    const nextUnit =
+                      matched.domain === 'binary_sensor'
+                        ? undefined
+                        : matched.attributes.unitOfMeasurement;
+                    const nextDeviceClass = matched.attributes.deviceClass;
+                    const nextOptions = {
+                      ...prev.options,
+                      unit: nextUnit,
+                      deviceClass: nextDeviceClass,
+                    };
+                    if (nextOptions.unit === undefined) delete nextOptions.unit;
+                    if (nextOptions.deviceClass === undefined) delete nextOptions.deviceClass;
+                    updated.options =
+                      Object.keys(nextOptions).length > 0 ? nextOptions : undefined;
+                  } else if (prev.type === 'cover') {
+                    updated.options = {
+                      ...prev.options,
+                      supportsPosition: Boolean(matched.attributes.supportsPosition),
+                    };
+                  } else {
+                    const blueprint = resolveEntityTileBlueprint(matched);
+                    if (blueprint.options) {
+                      updated.options = {
+                        ...blueprint.options,
+                        ...prev.options,
+                      };
+                    }
+                  }
                   return updated;
-                }
-                if (prev.type === 'sensor') {
-                  const nextUnit =
-                    matched.domain === 'binary_sensor'
-                      ? undefined
-                      : matched.attributes.unitOfMeasurement;
-                  const nextDeviceClass = matched.attributes.deviceClass;
-                  const nextOptions = {
-                    ...prev.options,
-                    unit: nextUnit,
-                    deviceClass: nextDeviceClass,
-                  };
-                  if (nextOptions.unit === undefined) delete nextOptions.unit;
-                  if (nextOptions.deviceClass === undefined) delete nextOptions.deviceClass;
-                  updated.options =
-                    Object.keys(nextOptions).length > 0 ? nextOptions : undefined;
-                } else if (prev.type === 'cover') {
-                  updated.options = {
-                    ...prev.options,
-                    supportsPosition: Boolean(matched.attributes.supportsPosition),
-                  };
-                }
-                return updated;
-              });
-            }}
-            className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
-          />
-        </div>
+                });
+              }}
+              className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
+            />
+          </div>
+        )}
 
         {/* MDI Icon */}
         <div>
@@ -519,24 +544,331 @@ export function RightSidebar({
             </div>
           )}
 
+          {tile.type === 'page_nav' && (
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="page-nav-direction-select" className="block text-[11px] text-[#f2f3f5]/60">
+                  Navigation Action
+                </label>
+                <select
+                  id="page-nav-direction-select"
+                  value={tile.options?.pageNavDirection ?? 'target'}
+                  onChange={(event) => {
+                    const nextDir = event.target.value as 'target' | 'next' | 'previous';
+                    updateTileOptionField('pageNavDirection', nextDir, 'target');
+                  }}
+                  className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                >
+                  <option value="target">Go to page</option>
+                  <option value="next">Next page</option>
+                  <option value="previous">Previous page</option>
+                </select>
+              </div>
+
+              {(tile.options?.pageNavDirection ?? 'target') === 'target' && (
+                <div>
+                  <label htmlFor="page-nav-target-select" className="block text-[11px] text-[#f2f3f5]/60">
+                    Target Page
+                  </label>
+                  <select
+                    id="page-nav-target-select"
+                    value={tile.options?.targetPageId ?? project.pages[0]?.id ?? ''}
+                    onChange={(event) =>
+                      updateTileOptionField('targetPageId', event.target.value || undefined)
+                    }
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                  >
+                    {project.pages.map((page, index) => (
+                      <option key={page.id} value={page.id}>
+                        {index + 1}. {page.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tile.type === 'climate' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="climate-unit-input" className="block text-[11px] text-[#f2f3f5]/60">
+                    Unit
+                  </label>
+                  <input
+                    id="climate-unit-input"
+                    type="text"
+                    value={tile.options?.unit ?? '°C'}
+                    onChange={(event) =>
+                      updateTileOptionField('unit', event.target.value.trim() || undefined)
+                    }
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="climate-step-select" className="block text-[11px] text-[#f2f3f5]/60">
+                    Step
+                  </label>
+                  <select
+                    id="climate-step-select"
+                    value={String(tile.options?.tempStep ?? 0.5)}
+                    onChange={(event) =>
+                      updateTileOptionField('tempStep', Number.parseFloat(event.target.value), 0.5)
+                    }
+                    className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                  >
+                    <option value="0.5">0.5°</option>
+                    <option value="1">1.0°</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="climate-min-input" className="block text-[11px] text-[#f2f3f5]/60">
+                    Min Temp
+                  </label>
+                  <input
+                    id="climate-min-input"
+                    type="number"
+                    value={tile.options?.minTemp ?? 16}
+                    onChange={(event) => {
+                      const val = Number.parseFloat(event.target.value);
+                      if (Number.isFinite(val)) {
+                        updateTileOptionField('minTemp', val);
+                      }
+                    }}
+                    className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="climate-max-input" className="block text-[11px] text-[#f2f3f5]/60">
+                    Max Temp
+                  </label>
+                  <input
+                    id="climate-max-input"
+                    type="number"
+                    value={tile.options?.maxTemp ?? 30}
+                    onChange={(event) => {
+                      const val = Number.parseFloat(event.target.value);
+                      if (Number.isFinite(val)) {
+                        updateTileOptionField('maxTemp', val);
+                      }
+                    }}
+                    className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tile.type === 'dimmer' && (
+            <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
+                <span>Color temperature (Kelvin)</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(tile.options?.supportsColorTemp)}
+                  onChange={(event) =>
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      options: {
+                        ...prev.options,
+                        supportsColorTemp: event.target.checked || undefined,
+                        ...(event.target.checked && prev.options?.minKelvin === undefined
+                          ? { minKelvin: 2000, maxKelvin: 6500 }
+                          : {}),
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-[#7c74ff]"
+                />
+              </label>
+
+              {Boolean(tile.options?.supportsColorTemp) && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="dimmer-min-kelvin" className="block text-[11px] text-[#f2f3f5]/60">
+                      Min K
+                    </label>
+                    <input
+                      id="dimmer-min-kelvin"
+                      type="number"
+                      step={100}
+                      value={tile.options?.minKelvin ?? 2000}
+                      onChange={(event) => {
+                        const val = Number.parseInt(event.target.value, 10);
+                        if (Number.isFinite(val)) {
+                          updateTileOptionField('minKelvin', val);
+                        }
+                      }}
+                      className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dimmer-max-kelvin" className="block text-[11px] text-[#f2f3f5]/60">
+                      Max K
+                    </label>
+                    <input
+                      id="dimmer-max-kelvin"
+                      type="number"
+                      step={100}
+                      value={tile.options?.maxKelvin ?? 6500}
+                      onChange={(event) => {
+                        const val = Number.parseInt(event.target.value, 10);
+                        if (Number.isFinite(val)) {
+                          updateTileOptionField('maxKelvin', val);
+                        }
+                      }}
+                      className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
+                <span>RGB color presets</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(tile.options?.supportsRgb)}
+                  onChange={(event) =>
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      options: {
+                        ...prev.options,
+                        supportsRgb: event.target.checked || undefined,
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-[#7c74ff]"
+                />
+              </label>
+            </div>
+          )}
+
           {tile.type === 'cover' && (
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
-              <span>Positioned blind (0–100% slider)</span>
-              <input
-                type="checkbox"
-                checked={Boolean(tile.options?.supportsPosition)}
+            <div className="space-y-3">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
+                <span>Positioned blind (0–100% slider)</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(tile.options?.supportsPosition)}
+                  onChange={(event) =>
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      options: {
+                        ...prev.options,
+                        supportsPosition: event.target.checked,
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-[#7c74ff]"
+                />
+              </label>
+
+              <div>
+                <label htmlFor="cover-safety-select" className="block text-[11px] text-[#f2f3f5]/60">
+                  Tap safety
+                </label>
+                <select
+                  id="cover-safety-select"
+                  value={tile.options?.safetyMode ?? 'none'}
+                  onChange={(event) =>
+                    updateTileOptionField(
+                      'safetyMode',
+                      event.target.value as 'none' | 'hold' | 'pin',
+                      'none'
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                >
+                  <option value="none">Immediate</option>
+                  <option value="hold">Hold to confirm</option>
+                  <option value="pin">PIN code</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {tile.type === 'lock' && (
+            <div>
+              <label htmlFor="lock-safety-select" className="block text-[11px] text-[#f2f3f5]/60">
+                Tap safety
+              </label>
+              <select
+                id="lock-safety-select"
+                value={tile.options?.safetyMode ?? 'hold'}
                 onChange={(event) =>
-                  onUpdateTile(tile.id, (prev) => ({
-                    ...prev,
-                    options: {
-                      ...prev.options,
-                      supportsPosition: event.target.checked,
-                    },
-                  }))
+                  updateTileOptionField(
+                    'safetyMode',
+                    event.target.value as 'none' | 'hold' | 'pin'
+                  )
                 }
-                className="h-4 w-4 accent-[#7c74ff]"
-              />
-            </label>
+                className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+              >
+                <option value="hold">Hold to confirm</option>
+                <option value="pin">PIN code</option>
+                <option value="none">Immediate</option>
+              </select>
+            </div>
+          )}
+
+          {tile.type === 'fan' && (
+            <div className="space-y-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
+                <span>Speed slider</span>
+                <input
+                  type="checkbox"
+                  checked={tile.options?.supportsSpeed ?? true}
+                  onChange={(event) =>
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      options: {
+                        ...prev.options,
+                        supportsSpeed: event.target.checked,
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-[#7c74ff]"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
+                <span>Oscillation toggle</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(tile.options?.supportsOscillate)}
+                  onChange={(event) =>
+                    onUpdateTile(tile.id, (prev) => ({
+                      ...prev,
+                      options: {
+                        ...prev.options,
+                        supportsOscillate: event.target.checked || undefined,
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-[#7c74ff]"
+                />
+              </label>
+              <div>
+                <label htmlFor="fan-presets-input" className="block text-[11px] text-[#f2f3f5]/60">
+                  Preset modes
+                </label>
+                <input
+                  id="fan-presets-input"
+                  type="text"
+                  value={(tile.options?.presetModes ?? []).join(', ')}
+                  placeholder="auto, sleep, nature"
+                  onChange={(event) => {
+                    const list = event.target.value
+                      .split(',')
+                      .map((item) => item.trim())
+                      .filter(Boolean);
+                    updateTileOptionField('presetModes', list.length > 0 ? list : undefined);
+                  }}
+                  className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff]"
+                />
+              </div>
+            </div>
           )}
 
           {tile.type === 'sensor' && !isBinarySensorTile && (
@@ -598,7 +930,223 @@ export function RightSidebar({
                   <option value="3">3</option>
                 </select>
               </div>
+
+              <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="sensor-gauge-select" className="text-[11px] font-medium text-[#f2f3f5]/75">
+                    Gauge & Thresholds
+                  </label>
+                </div>
+
+                <div>
+                  <select
+                    id="sensor-gauge-select"
+                    aria-label="Gauge style"
+                    value={tile.options?.gaugeType ?? 'none'}
+                    onChange={(event) =>
+                      updateTileOptionField(
+                        'gaugeType',
+                        event.target.value as SensorGaugeType,
+                        'none'
+                      )
+                    }
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                  >
+                    <option value="none">None</option>
+                    <option value="bar">Progress bar</option>
+                    <option value="arc">Circular arc</option>
+                  </select>
+                </div>
+
+                {(tile.options?.gaugeType ?? 'none') !== 'none' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="sensor-gauge-min" className="block text-[11px] text-[#f2f3f5]/60">
+                        Min
+                      </label>
+                      <input
+                        id="sensor-gauge-min"
+                        type="number"
+                        value={tile.options?.gaugeMin ?? 0}
+                        onChange={(event) => {
+                          const val = Number.parseFloat(event.target.value);
+                          if (Number.isFinite(val)) updateTileOptionField('gaugeMin', val);
+                        }}
+                        className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sensor-gauge-max" className="block text-[11px] text-[#f2f3f5]/60">
+                        Max
+                      </label>
+                      <input
+                        id="sensor-gauge-max"
+                        type="number"
+                        value={tile.options?.gaugeMax ?? 100}
+                        onChange={(event) => {
+                          const val = Number.parseFloat(event.target.value);
+                          if (Number.isFinite(val)) updateTileOptionField('gaugeMax', val);
+                        }}
+                        className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+                  {(['above', 'below'] as ThresholdDirection[]).map((dir) => {
+                    const active = (tile.options?.thresholdDirection ?? 'above') === dir;
+                    return (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() => updateTileOptionField('thresholdDirection', dir, 'above')}
+                        className={`rounded-full py-1 text-[11px] font-medium capitalize transition ${
+                          active
+                            ? 'bg-[#f2f3f5] text-[#07060c]'
+                            : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                        }`}
+                      >
+                        {dir}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="sensor-warn-threshold" className="block text-[11px] text-[#f2f3f5]/60">
+                      Warning
+                    </label>
+                    <input
+                      id="sensor-warn-threshold"
+                      type="number"
+                      placeholder="—"
+                      value={tile.options?.warnThreshold ?? ''}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        updateTileOptionField(
+                          'warnThreshold',
+                          raw === '' ? undefined : Number.parseFloat(raw)
+                        );
+                      }}
+                      className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sensor-crit-threshold" className="block text-[11px] text-[#f2f3f5]/60">
+                      Critical
+                    </label>
+                    <input
+                      id="sensor-crit-threshold"
+                      type="number"
+                      placeholder="—"
+                      value={tile.options?.critThreshold ?? ''}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        updateTileOptionField(
+                          'critThreshold',
+                          raw === '' ? undefined : Number.parseFloat(raw)
+                        );
+                      }}
+                      className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateTile(tile.id, (prev) => ({
+                        ...prev,
+                        options: {
+                          ...prev.options,
+                          gaugeType: 'bar',
+                          gaugeMin: 400,
+                          gaugeMax: 2000,
+                          thresholdDirection: 'above',
+                          warnThreshold: 800,
+                          critThreshold: 1000,
+                        },
+                      }))
+                    }
+                    className="rounded-full border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1 text-[10px] text-[#f2f3f5]/80 transition hover:border-white/25 hover:text-white"
+                  >
+                    CO₂
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateTile(tile.id, (prev) => ({
+                        ...prev,
+                        options: {
+                          ...prev.options,
+                          gaugeType: 'bar',
+                          gaugeMin: 0,
+                          gaugeMax: 100,
+                          thresholdDirection: 'below',
+                          warnThreshold: 30,
+                          critThreshold: 20,
+                        },
+                      }))
+                    }
+                    className="rounded-full border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1 text-[10px] text-[#f2f3f5]/80 transition hover:border-white/25 hover:text-white"
+                  >
+                    Battery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateTile(tile.id, (prev) => ({
+                        ...prev,
+                        options: {
+                          ...prev.options,
+                          thresholdDirection: 'above',
+                          warnThreshold: 28,
+                          critThreshold: 32,
+                        },
+                      }))
+                    }
+                    className="rounded-full border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1 text-[10px] text-[#f2f3f5]/80 transition hover:border-white/25 hover:text-white"
+                  >
+                    Temp
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateTile(tile.id, (prev) => {
+                        const next = { ...prev.options };
+                        delete next.warnThreshold;
+                        delete next.critThreshold;
+                        delete next.thresholdDirection;
+                        return { ...prev, options: Object.keys(next).length > 0 ? next : undefined };
+                      })
+                    }
+                    className="rounded-full border border-white/[0.08] bg-[#0b0c10] px-2.5 py-1 text-[10px] text-[#f2f3f5]/55 transition hover:text-[#f2f3f5]"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
             </div>
+          )}
+
+          {tile.type === 'sensor' && isBinarySensorTile && (
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#f2f3f5]/85">
+              <span>Highlight card when active</span>
+              <input
+                type="checkbox"
+                checked={Boolean(tile.options?.highlightActiveAlert)}
+                onChange={(event) =>
+                  updateTileOptionField(
+                    'highlightActiveAlert',
+                    event.target.checked || undefined
+                  )
+                }
+                className="h-4 w-4 accent-[#7c74ff]"
+              />
+            </label>
           )}
 
           {/* Display Content */}

@@ -87,6 +87,7 @@ export function getAllowedHeaderTapActions(
     case 'light':
     case 'switch':
     case 'input_boolean':
+    case 'fan':
     case 'cover':
       return [
         { value: 'none', label: 'Read-only' },
@@ -349,6 +350,30 @@ export function formatHeaderEntityText(
   if (domain === 'switch' || domain === 'input_boolean' || domain === 'automation') {
     const isOn = isSimulate ? Boolean(simState?.isOn) : (entity ? entity.state === 'on' : false);
     return isOn ? 'ON' : 'OFF';
+  }
+
+  if (domain === 'fan') {
+    const isOn = isSimulate ? Boolean(simState?.isOn) : (entity ? entity.state === 'on' : false);
+    if (!isOn) {
+      return 'OFF';
+    }
+    const pct = isSimulate ? simState?.fanPercentage : entity?.attributes.percentage;
+    return typeof pct === 'number' ? `${pct}%` : 'ON';
+  }
+
+  if (domain === 'lock') {
+    const state = entity?.state?.toLowerCase();
+    return state === 'unlocked' ? 'Unlocked' : state === 'jammed' ? 'Jammed' : 'Locked';
+  }
+
+  if (domain === 'climate') {
+    const temp = isSimulate ? simState?.currentTemp : entity?.attributes.currentTemperature;
+    const unitText = item.unit ?? entity?.attributes.unitOfMeasurement ?? '°C';
+    return typeof temp === 'number' ? `${temp}${formatHeaderUnitSuffix(unitText)}` : (entity?.state ?? 'heat');
+  }
+
+  if (domain === 'media_player') {
+    return entity?.state === 'playing' ? 'Play' : entity?.state === 'paused' ? 'Paused' : (entity?.state ?? 'Idle');
   }
 
   if (domain === 'cover') {

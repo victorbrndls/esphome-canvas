@@ -150,4 +150,30 @@ describe('firmwareExport ZIP & YAML bundle', () => {
       expect(secretsExample).toMatch(new RegExp(`^${secretKey}:`, 'm'));
     }
   });
+
+  it('includes panel_pin in secrets.yaml.example only when a PIN-protected tile exists', () => {
+    expect(generateSecretsYamlExample()).not.toContain('panel_pin:');
+
+    const project = createNewProject({
+      name: 'Secure Panel',
+      deviceName: 'secure-panel',
+    });
+    project.pages[0].tiles = [
+      {
+        id: 't-lock',
+        type: 'lock',
+        entityId: 'lock.front_door_deadbolt',
+        label: 'Front Door',
+        icon: 'mdi:lock',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { safetyMode: 'pin' },
+      },
+    ];
+
+    const secrets = generateSecretsYamlExample(project);
+    expect(secrets).toContain('panel_pin: "1234"');
+  });
 });

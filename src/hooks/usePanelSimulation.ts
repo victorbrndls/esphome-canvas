@@ -9,6 +9,7 @@ import {
   tileUsesTimestamp,
 } from '../utils/haEntityHelpers';
 import { headerItemUsesTimestamp } from '../utils/headerHelpers';
+import { lightSupportsColorTemp, lightSupportsRgb } from '../utils/tileCatalog';
 
 export type CanvasMode = 'edit' | 'simulate';
 export type CoverCommand = 'open' | 'stop' | 'close';
@@ -18,9 +19,23 @@ export type HeaderEntityItem = Extract<HeaderItem, { type: 'entity' }>;
 export interface ResolvedTileSimState {
   isOn: boolean;
   brightness: number;
+  colorTempKelvin: number;
+  rgbColor: [number, number, number] | null;
   coverPosition: number;
   coverCommand: CoverCommand | null;
   sensorValue: string;
+  hvacMode: string;
+  currentTemp: number;
+  targetTemp: number;
+  fanPercentage: number;
+  fanOscillating: boolean;
+  fanPresetMode: string | null;
+  lockState: 'locked' | 'unlocked' | 'jammed';
+  mediaPlaying: boolean;
+  mediaVolume: number;
+  mediaMuted: boolean;
+  mediaTitle: string;
+  mediaArtist: string;
   unavailable: boolean;
   isActionFeedbackActive: boolean;
   lastChangedMs: number | null;
@@ -33,8 +48,20 @@ interface SimEntryOverride {
   isOn?: boolean;
   brightness?: number;
   lastNonZeroBrightness?: number;
+  colorTempKelvin?: number;
+  rgbColor?: [number, number, number] | null;
   coverPosition?: number;
   coverCommand?: CoverCommand | null;
+  hvacMode?: string;
+  targetTemp?: number;
+  fanPercentage?: number;
+  lastNonZeroFanPercentage?: number;
+  fanOscillating?: boolean;
+  fanPresetMode?: string | null;
+  lockState?: 'locked' | 'unlocked' | 'jammed';
+  mediaPlaying?: boolean;
+  mediaVolume?: number;
+  mediaMuted?: boolean;
   actionFeedbackUntil?: number;
   lastChangedMs?: number;
   lastUpdatedMs?: number;
@@ -112,9 +139,37 @@ function resolveBaselineForEntity(
     isOn: baseIsOn,
     brightness: baseBrightness,
     lastNonZeroBrightness: baseNonZeroBrightness,
+    colorTempKelvin: resolvedEntity?.attributes.colorTempKelvin ?? 3200,
+    rgbColor: resolvedEntity?.attributes.rgbColor ?? null,
     coverPosition: baseCoverPosition,
     coverCommand: null,
     sensorValue,
+    hvacMode: resolvedEntity?.domain === 'climate' ? resolvedEntity.state.toLowerCase() : 'heat',
+    currentTemp: resolvedEntity?.attributes.currentTemperature ?? 22.4,
+    targetTemp: resolvedEntity?.attributes.targetTemperature ?? 21.0,
+    fanPercentage:
+      typeof resolvedEntity?.attributes.percentage === 'number'
+        ? clampPercent(resolvedEntity.attributes.percentage)
+        : baseIsOn
+          ? 66
+          : 0,
+    fanOscillating: Boolean(resolvedEntity?.attributes.oscillating),
+    fanPresetMode:
+      resolvedEntity?.attributes.presetMode ?? resolvedEntity?.attributes.presetModes?.[0] ?? null,
+    lockState:
+      resolvedEntity?.state === 'unlocked'
+        ? 'unlocked'
+        : resolvedEntity?.state === 'jammed'
+          ? 'jammed'
+          : 'locked',
+    mediaPlaying: resolvedEntity?.state === 'playing',
+    mediaVolume:
+      typeof resolvedEntity?.attributes.volumePercent === 'number'
+        ? clampPercent(resolvedEntity.attributes.volumePercent)
+        : 45,
+    mediaMuted: Boolean(resolvedEntity?.attributes.isVolumeMuted),
+    mediaTitle: resolvedEntity?.attributes.mediaTitle ?? 'Not Playing',
+    mediaArtist: resolvedEntity?.attributes.mediaArtist ?? '',
     unavailable: naturalUnavailable,
     lastChangedMs: resolveEntityTimestampMs(resolvedEntity, 'last_changed'),
     lastUpdatedMs: resolveEntityTimestampMs(resolvedEntity, 'last_updated'),
@@ -141,6 +196,11 @@ export function usePanelSimulation({
   const [unavailableKeys, setUnavailableKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [allUnavailable, setAllUnavailable] = useState(false);
   const [activeDimmerModalTileId, setActiveDimmerModalTileId] = useState<string | null>(null);
+  const [activeClimateModalTileId, setActiveClimateModalTileId] = useState<string | null>(null);
+  const [activePinModalTileId, setActivePinModalTileId] = useState<string | null>(null);
+  const [pendingPinCommand, setPendingPinCommand] = useState<CoverCommand | 'toggle_lock' | null>(
+    null
+  );
   const [isSleeping, setIsSleeping] = useState(false);
   const [simWifiPreset, setSimWifiPreset] = useState<SimWifiPreset>('strong');
   const [, setActionTick] = useState(0);
@@ -167,16 +227,33 @@ export function usePanelSimulation({
     return () => window.clearInterval(intervalId);
   }, [hasTimestampTiles]);
 
-  // Close the dimmer modal if the underlying tile is deleted or resized out of 1x1
+  // Close open modals if the underlying tile is deleted or no longer eligible
   useEffect(() => {
-    if (!activeDimmerModalTileId) {
-      return;
+    if (activeDimmerModalTileId) {
+      const target = tiles.find((tile) => tile.id === activeDimmerModalTileId);
+      const entity = target?.entityId ? entitiesById.get(target.entityId) : undefined;
+      const supportsExtendedLight =
+        Boolean(target) &&
+        (lightSupportsColorTemp(entity, target) || lightSupportsRgb(entity, target));
+      const isCompactDimmer = Boolean(target && target.colSpan === 1 && target.rowSpan === 1);
+      if (!target || target.type !== 'dimmer' || (!isCompactDimmer && !supportsExtendedLight)) {
+        setActiveDimmerModalTileId(null);
+      }
     }
-    const target = tiles.find((tile) => tile.id === activeDimmerModalTileId);
-    if (!target || target.type !== 'dimmer' || target.colSpan !== 1 || target.rowSpan !== 1) {
-      setActiveDimmerModalTileId(null);
+    if (activeClimateModalTileId) {
+      const target = tiles.find((tile) => tile.id === activeClimateModalTileId);
+      if (!target || target.type !== 'climate') {
+        setActiveClimateModalTileId(null);
+      }
     }
-  }, [tiles, activeDimmerModalTileId]);
+    if (activePinModalTileId) {
+      const target = tiles.find((tile) => tile.id === activePinModalTileId);
+      if (!target || (target.type !== 'lock' && target.type !== 'cover')) {
+        setActivePinModalTileId(null);
+        setPendingPinCommand(null);
+      }
+    }
+  }, [tiles, entitiesById, activeDimmerModalTileId, activeClimateModalTileId, activePinModalTileId]);
 
   const getTileSimState = useCallback(
     (tile: TileInstance, entity?: HaCatalogEntity): ResolvedTileSimState => {
@@ -202,9 +279,26 @@ export function usePanelSimulation({
       return {
         isOn,
         brightness,
+        colorTempKelvin: override?.colorTempKelvin ?? baseline.colorTempKelvin,
+        rgbColor: override?.rgbColor !== undefined ? override.rgbColor : baseline.rgbColor,
         coverPosition,
         coverCommand,
         sensorValue: unavailable ? '—' : baseline.sensorValue,
+        hvacMode: override?.hvacMode ?? baseline.hvacMode,
+        currentTemp: baseline.currentTemp,
+        targetTemp: override?.targetTemp ?? baseline.targetTemp,
+        fanPercentage: isOn ? (override?.fanPercentage ?? baseline.fanPercentage) : 0,
+        fanOscillating: override?.fanOscillating ?? baseline.fanOscillating,
+        fanPresetMode:
+          override?.fanPresetMode !== undefined
+            ? override.fanPresetMode
+            : baseline.fanPresetMode,
+        lockState: override?.lockState ?? baseline.lockState,
+        mediaPlaying: override?.mediaPlaying ?? baseline.mediaPlaying,
+        mediaVolume: override?.mediaVolume ?? baseline.mediaVolume,
+        mediaMuted: override?.mediaMuted ?? baseline.mediaMuted,
+        mediaTitle: baseline.mediaTitle,
+        mediaArtist: baseline.mediaArtist,
         unavailable,
         isActionFeedbackActive,
         lastChangedMs: override?.lastChangedMs ?? baseline.lastChangedMs,
@@ -425,6 +519,402 @@ export function usePanelSimulation({
     setActiveDimmerModalTileId(null);
   }, []);
 
+  const setColorTempKelvin = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, kelvin: number) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const minK = tile.options?.minKelvin ?? resolvedEntity?.attributes.minKelvin ?? 2000;
+      const maxK = tile.options?.maxKelvin ?? resolvedEntity?.attributes.maxKelvin ?? 6500;
+      const clampedK = Math.min(maxK, Math.max(minK, Math.round(kelvin)));
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            isOn: true,
+            colorTempKelvin: clampedK,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const setLightRgbColor = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, rgb: [number, number, number]) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            isOn: true,
+            rgbColor: rgb,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const setClimateTargetTemp = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, nextTemp: number) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const minT = tile.options?.minTemp ?? resolvedEntity?.attributes.minTemp ?? 16;
+      const maxT = tile.options?.maxTemp ?? resolvedEntity?.attributes.maxTemp ?? 30;
+      const step = tile.options?.tempStep ?? resolvedEntity?.attributes.tempStep ?? 0.5;
+      const snapped =
+        Math.round((Math.min(maxT, Math.max(minT, nextTemp)) - minT) / step) * step + minT;
+      const finalTemp = Math.min(maxT, Math.max(minT, Number(snapped.toFixed(1))));
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            targetTemp: finalTemp,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const stepClimateTargetTemp = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, delta: number) => {
+      const state = getTileSimState(tile, entity);
+      setClimateTargetTemp(tile, entity, state.targetTemp + delta);
+    },
+    [getTileSimState, setClimateTargetTemp]
+  );
+
+  const setClimateHvacMode = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, nextMode: string) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            hvacMode: nextMode,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const openClimateModal = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      setActiveClimateModalTileId(tile.id);
+    },
+    [getTileSimState]
+  );
+
+  const closeClimateModal = useCallback(() => {
+    setActiveClimateModalTileId(null);
+  }, []);
+
+  const toggleFan = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        const nextIsOn = !state.isOn;
+        const remembered = current?.lastNonZeroFanPercentage ?? (state.fanPercentage > 0 ? state.fanPercentage : 66);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            isOn: nextIsOn,
+            fanPercentage: nextIsOn ? remembered : 0,
+            lastNonZeroFanPercentage: state.fanPercentage > 0 ? state.fanPercentage : remembered,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const setFanPercentage = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, nextPct: number) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const clamped = clampPercent(nextPct);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            isOn: clamped > 0,
+            fanPercentage: clamped,
+            lastNonZeroFanPercentage: clamped > 0 ? clamped : (current?.lastNonZeroFanPercentage ?? 66),
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const toggleFanOscillate = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            fanOscillating: !state.fanOscillating,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const cycleFanPreset = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const presets = tile.options?.presetModes ?? resolvedEntity?.attributes.presetModes ?? [];
+      if (presets.length === 0) {
+        return;
+      }
+      const currentIdx = state.fanPresetMode ? presets.indexOf(state.fanPresetMode) : -1;
+      const nextPreset = presets[(currentIdx + 1) % presets.length];
+      const key = getSimBindingKey(tile);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            isOn: true,
+            fanPresetMode: nextPreset,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const toggleLock = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const nextLockState = state.lockState === 'locked' ? 'unlocked' : 'locked';
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            lockState: nextLockState,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const openPinModal = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, command: CoverCommand | 'toggle_lock') => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      setActivePinModalTileId(tile.id);
+      setPendingPinCommand(command);
+    },
+    [getTileSimState]
+  );
+
+  const closePinModal = useCallback(() => {
+    setActivePinModalTileId(null);
+    setPendingPinCommand(null);
+  }, []);
+
+  const toggleMediaPlayPause = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            mediaPlaying: !state.mediaPlaying,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const setMediaVolume = useCallback(
+    (tile: TileInstance, entity: HaCatalogEntity | undefined, nextVol: number) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const clamped = clampPercent(nextVol);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            mediaVolume: clamped,
+            mediaMuted: clamped === 0,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
+  const toggleMediaMute = useCallback(
+    (tile: TileInstance, entity?: HaCatalogEntity) => {
+      const state = getTileSimState(tile, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimBindingKey(tile);
+      const resolvedEntity =
+        entity ?? (tile.entityId ? entitiesById.get(tile.entityId) : undefined);
+      const now = Date.now();
+      setOverrides((prev) => {
+        const current = resolveActiveOverride(prev[key], resolvedEntity);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            sourceEntity: resolvedEntity,
+            mediaMuted: !state.mediaMuted,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getTileSimState]
+  );
+
   const setUnavailableFault = useCallback((selection: string) => {
     if (selection === 'none') {
       setAllUnavailable(false);
@@ -435,11 +925,17 @@ export function usePanelSimulation({
       setAllUnavailable(true);
       setUnavailableKeys(new Set());
       setActiveDimmerModalTileId(null);
+      setActiveClimateModalTileId(null);
+      setActivePinModalTileId(null);
+      setPendingPinCommand(null);
       return;
     }
     setAllUnavailable(false);
     setUnavailableKeys(new Set([selection]));
     setActiveDimmerModalTileId(null);
+    setActiveClimateModalTileId(null);
+    setActivePinModalTileId(null);
+    setPendingPinCommand(null);
   }, []);
 
   const faultSelectionValue = allUnavailable
@@ -475,9 +971,26 @@ export function usePanelSimulation({
       return {
         isOn,
         brightness,
+        colorTempKelvin: override?.colorTempKelvin ?? baseline.colorTempKelvin,
+        rgbColor: override?.rgbColor !== undefined ? override.rgbColor : baseline.rgbColor,
         coverPosition,
         coverCommand,
         sensorValue: unavailable ? '—' : baseline.sensorValue,
+        hvacMode: override?.hvacMode ?? baseline.hvacMode,
+        currentTemp: baseline.currentTemp,
+        targetTemp: override?.targetTemp ?? baseline.targetTemp,
+        fanPercentage: isOn ? (override?.fanPercentage ?? baseline.fanPercentage) : 0,
+        fanOscillating: override?.fanOscillating ?? baseline.fanOscillating,
+        fanPresetMode:
+          override?.fanPresetMode !== undefined
+            ? override.fanPresetMode
+            : baseline.fanPresetMode,
+        lockState: override?.lockState ?? baseline.lockState,
+        mediaPlaying: override?.mediaPlaying ?? baseline.mediaPlaying,
+        mediaVolume: override?.mediaVolume ?? baseline.mediaVolume,
+        mediaMuted: override?.mediaMuted ?? baseline.mediaMuted,
+        mediaTitle: baseline.mediaTitle,
+        mediaArtist: baseline.mediaArtist,
         unavailable,
         isActionFeedbackActive,
         lastChangedMs: override?.lastChangedMs ?? baseline.lastChangedMs,
@@ -592,6 +1105,9 @@ export function usePanelSimulation({
 
   const sleepPanel = useCallback(() => {
     setActiveDimmerModalTileId(null);
+    setActiveClimateModalTileId(null);
+    setActivePinModalTileId(null);
+    setPendingPinCommand(null);
     setIsSleeping(true);
   }, []);
 
@@ -604,6 +1120,9 @@ export function usePanelSimulation({
     setUnavailableKeys(new Set());
     setAllUnavailable(false);
     setActiveDimmerModalTileId(null);
+    setActiveClimateModalTileId(null);
+    setActivePinModalTileId(null);
+    setPendingPinCommand(null);
     setIsSleeping(false);
     setSimWifiPreset('strong');
   }, []);
@@ -615,12 +1134,32 @@ export function usePanelSimulation({
     toggleHeaderEntity,
     triggerHeaderEntity,
     setBrightness,
+    setColorTempKelvin,
+    setLightRgbColor,
     setCoverPosition,
     runCoverCommand,
     runAction,
+    setClimateTargetTemp,
+    stepClimateTargetTemp,
+    setClimateHvacMode,
+    toggleFan,
+    setFanPercentage,
+    toggleFanOscillate,
+    cycleFanPreset,
+    toggleLock,
+    toggleMediaPlayPause,
+    setMediaVolume,
+    toggleMediaMute,
     activeDimmerModalTileId,
     openDimmerModal,
     closeDimmerModal,
+    activeClimateModalTileId,
+    openClimateModal,
+    closeClimateModal,
+    activePinModalTileId,
+    pendingPinCommand,
+    openPinModal,
+    closePinModal,
     isSleeping,
     sleepPanel,
     wakePanel,

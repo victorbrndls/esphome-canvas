@@ -38,6 +38,9 @@ export const GEOMETRY_TOKENS = {
   sliderExtClickCoverPx: 6,
   sliderExtClickModalPx: 12,
   sliderRadiusPx: 999,
+  arcTrackWidthPx: 10,
+  gaugeBarHeightCompactPx: 6,
+  gaugeBarHeightWidePx: 8,
   coverButtonHeightPx: 20,
   coverButtonRadiusPx: 6,
   coverButtonGapPx: 4,
@@ -170,6 +173,24 @@ export interface AccentColorTokens {
   text: string;
 }
 
+export type PanelAccent = 'amber' | 'sky' | 'indigo' | 'emerald' | 'rose';
+
+export interface LightRgbPreset {
+  id: string;
+  label: string;
+  rgb: readonly [number, number, number];
+  hex: string;
+}
+
+export const LIGHT_RGB_PRESETS: readonly LightRgbPreset[] = [
+  { id: 'warm', label: 'Warm', rgb: [255, 166, 87], hex: '#FFA657' },
+  { id: 'coral', label: 'Coral', rgb: [255, 94, 91], hex: '#FF5E5B' },
+  { id: 'amber', label: 'Amber', rgb: [245, 158, 11], hex: '#F59E0B' },
+  { id: 'mint', label: 'Mint', rgb: [16, 185, 129], hex: '#10B981' },
+  { id: 'sky', label: 'Sky', rgb: [14, 165, 233], hex: '#0EA5E9' },
+  { id: 'violet', label: 'Violet', rgb: [139, 92, 246], hex: '#8B5CF6' },
+];
+
 export interface ThemePalette {
   screenBg: string;
   screenBorder: string;
@@ -201,6 +222,8 @@ export interface ThemePalette {
   amber: AccentColorTokens;
   sky: AccentColorTokens;
   indigo: AccentColorTokens;
+  emerald: AccentColorTokens;
+  rose: AccentColorTokens;
   modalBackdropCss: string;
   modalBackdropHex: string;
   modalBackdropOpaPct: number;
@@ -252,6 +275,16 @@ export const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
       softBg: '#22233B',
       text: '#A5B4FC',
     },
+    emerald: {
+      solid: '#10B981',
+      softBg: '#142E26',
+      text: '#34D399',
+    },
+    rose: {
+      solid: '#F43F5E',
+      softBg: '#341A23',
+      text: '#FB7185',
+    },
     modalBackdropCss: 'rgba(6, 7, 10, 0.68)',
     modalBackdropHex: '#06070A',
     modalBackdropOpaPct: 68,
@@ -300,6 +333,16 @@ export const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
       solid: '#4F46E5',
       softBg: '#E0E7FF',
       text: '#4338CA',
+    },
+    emerald: {
+      solid: '#059669',
+      softBg: '#D1FAE5',
+      text: '#047857',
+    },
+    rose: {
+      solid: '#E11D48',
+      softBg: '#FFE4E6',
+      text: '#BE123C',
     },
     modalBackdropCss: 'rgba(15, 17, 21, 0.45)',
     modalBackdropHex: '#0F1115',

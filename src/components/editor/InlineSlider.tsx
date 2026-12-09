@@ -1,27 +1,39 @@
 import { KeyboardEvent, PointerEvent, useRef, useState } from 'react';
-import { GEOMETRY_TOKENS, THEME_PALETTES } from '../../tokens/designTokens';
+import { GEOMETRY_TOKENS, PanelAccent, THEME_PALETTES } from '../../tokens/designTokens';
 import { ThemeMode } from '../../types/project';
 
 interface InlineSliderProps {
   value: number;
+  min?: number;
+  max?: number;
+  step?: number;
   panelTheme: ThemeMode;
-  accent: 'amber' | 'sky';
+  accent: PanelAccent;
   trackHeightPx: number;
+  trackBackgroundCss?: string;
   interactive: boolean;
   disabled?: boolean;
   ariaLabel: string;
   onChange?: (nextValue: number) => void;
 }
 
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, Math.round(value)));
+function snapRangeValue(value: number, min: number, max: number, step: number): number {
+  const safeMax = max > min ? max : min + 1;
+  const safeStep = step > 0 ? step : 1;
+  const clamped = Math.min(safeMax, Math.max(min, value));
+  const snapped = min + Math.round((clamped - min) / safeStep) * safeStep;
+  return Math.min(safeMax, Math.max(min, Math.round(snapped * 1000) / 1000));
 }
 
 export function InlineSlider({
   value,
+  min = 0,
+  max = 100,
+  step = 1,
   panelTheme,
   accent,
   trackHeightPx,
+  trackBackgroundCss,
   interactive,
   disabled = false,
   ariaLabel,
@@ -32,19 +44,20 @@ export function InlineSlider({
   const isDraggingRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
 
-  const clampedValue = clampPercent(value);
-  const fillWidth = disabled ? 0 : clampedValue;
+  const clampedValue = snapRangeValue(value, min, max, step);
+  const range = max > min ? max - min : 1;
+  const fillPct = disabled ? 0 : Math.min(100, Math.max(0, ((clampedValue - min) / range) * 100));
   const accentColors = palette[accent];
 
-  const computePercentFromClientX = (clientX: number): number => {
+  const computeValueFromClientX = (clientX: number): number => {
     const trackEl = trackRef.current;
     if (!trackEl) {
       return clampedValue;
     }
     const rect = trackEl.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : 1;
-    const ratio = (clientX - rect.left) / width;
-    return clampPercent(ratio * 100);
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / width));
+    return snapRangeValue(min + ratio * range, min, max, step);
   };
 
   if (!interactive) {
@@ -55,17 +68,20 @@ export function InlineSlider({
         style={{
           height: trackHeightPx,
           borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,
-          backgroundColor: palette.sliderTrackBg,
+          backgroundColor: trackBackgroundCss ? undefined : palette.sliderTrackBg,
+          backgroundImage: trackBackgroundCss,
         }}
       >
-        <div
-          style={{
-            height: '100%',
-            width: `${fillWidth}%`,
-            borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,
-            backgroundColor: disabled ? palette.textUnavailable : accentColors.solid,
-          }}
-        />
+        {!trackBackgroundCss && (
+          <div
+            style={{
+              height: '100%',
+              width: `${fillPct}%`,
+              borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,
+              backgroundColor: disabled ? palette.textUnavailable : accentColors.solid,
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -80,7 +96,7 @@ export function InlineSlider({
     }
     isDraggingRef.current = true;
     setIsDragging(true);
-    onChange?.(computePercentFromClientX(event.clientX));
+    onChange?.(computeValueFromClientX(event.clientX));
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -88,7 +104,7 @@ export function InlineSlider({
       return;
     }
     event.stopPropagation();
-    onChange?.(computePercentFromClientX(event.clientX));
+    onChange?.(computeValueFromClientX(event.clientX));
   };
 
   const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -107,6 +123,7 @@ export function InlineSlider({
     }
   };
 
+  const keyStep = step > 1 ? step : Math.max(1, Math.round(range / 20));
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) {
       return;
@@ -114,11 +131,11 @@ export function InlineSlider({
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
-      onChange?.(clampPercent(clampedValue - 5));
+      onChange?.(snapRangeValue(clampedValue - keyStep, min, max, step));
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
       event.preventDefault();
       event.stopPropagation();
-      onChange?.(clampPercent(clampedValue + 5));
+      onChange?.(snapRangeValue(clampedValue + keyStep, min, max, step));
     }
   };
 
@@ -130,8 +147,8 @@ export function InlineSlider({
       role="slider"
       tabIndex={disabled ? -1 : 0}
       aria-label={ariaLabel}
-      aria-valuemin={0}
-      aria-valuemax={100}
+      aria-valuemin={min}
+      aria-valuemax={max}
       aria-valuenow={clampedValue}
       aria-disabled={disabled || undefined}
       onClick={(event) => event.stopPropagation()}
@@ -152,17 +169,21 @@ export function InlineSlider({
         style={{
           height: trackHeightPx,
           borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,
-          backgroundColor: palette.sliderTrackBg,
+          backgroundColor: trackBackgroundCss ? undefined : palette.sliderTrackBg,
+          backgroundImage: trackBackgroundCss,
+          opacity: disabled && trackBackgroundCss ? 0.45 : 1,
         }}
       >
-        <div
-          style={{
-            height: '100%',
-            width: `${fillWidth}%`,
-            borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,
-            backgroundColor: disabled ? palette.textUnavailable : accentColors.solid,
-          }}
-        />
+        {!trackBackgroundCss && (
+          <div
+            style={{
+              height: '100%',
+              width: `${fillPct}%`,
+              borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,
+              backgroundColor: disabled ? palette.textUnavailable : accentColors.solid,
+            }}
+          />
+        )}
       </div>
 
       {!disabled && (
@@ -170,7 +191,7 @@ export function InlineSlider({
           aria-hidden="true"
           style={{
             position: 'absolute',
-            left: `calc(${fillWidth}% - ${thumbSize / 2}px)`,
+            left: `calc(${fillPct}% - ${thumbSize / 2}px)`,
             width: thumbSize,
             height: thumbSize,
             borderRadius: GEOMETRY_TOKENS.sliderRadiusPx,

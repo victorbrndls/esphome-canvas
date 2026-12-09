@@ -99,6 +99,8 @@ describe('shared design tokens & pixel geometry', () => {
       expect(palette.amber.solid).toMatch(hexPattern);
       expect(palette.sky.solid).toMatch(hexPattern);
       expect(palette.indigo.solid).toMatch(hexPattern);
+      expect(palette.emerald.solid).toMatch(hexPattern);
+      expect(palette.rose.solid).toMatch(hexPattern);
       expect(palette.modalBackdropHex).toMatch(hexPattern);
       expect(palette.modalBackdropOpaPct).toBe(theme === 'dark' ? 68 : 45);
     }

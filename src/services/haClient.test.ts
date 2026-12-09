@@ -238,10 +238,10 @@ describe('haClient normalization & WebSocket streaming', () => {
     const normalized = normalizeHaStatesPayload(payload);
     expect(normalized).not.toBeNull();
     expect(normalized?.totalRawStates).toBe(21);
-    expect(normalized?.entities).toHaveLength(14);
+    expect(normalized?.entities).toHaveLength(15);
 
     const byId = new Map(normalized!.entities.map((e) => [e.entityId, e]));
-    expect(byId.has('climate.living_room_ac')).toBe(false);
+    expect(byId.has('climate.living_room_ac')).toBe(true);
     expect(byId.has('person.anna')).toBe(false);
     expect(byId.has('weather.forecast_home')).toBe(false);
     expect(byId.has('input_number.energy_price')).toBe(false);

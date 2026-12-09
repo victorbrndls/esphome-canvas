@@ -10,6 +10,8 @@ function extractDeclaredIds(yaml: string): string[] {
     'label',
     'button',
     'slider',
+    'arc',
+    'bar',
     'platform',
   ]);
   const actionReferenceParents = new Set([
@@ -17,6 +19,9 @@ function extractDeclaredIds(yaml: string): string[] {
     'lvgl.widget.update',
     'lvgl.label.update',
     'lvgl.slider.update',
+    'lvgl.arc.update',
+    'lvgl.bar.update',
+    'lvgl.page.show',
     'light.turn_off',
     'light.turn_on',
   ]);
@@ -869,5 +874,264 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(timeYaml).toContain('platform: wifi_signal');
     expect(timeYaml).not.toContain('on_client_connected:');
     expect(timeYaml).not.toContain('text_sensor:');
+  });
+
+  it('emits multi-page navigation, swipe gestures, and synced headers', () => {
+    const project = createNewProject({
+      name: 'Villa',
+      deviceName: 'villa-panel',
+    });
+    project.pages = [
+      {
+        id: 'p1',
+        name: 'Living',
+        tiles: [
+          {
+            id: 't-nav-p2',
+            type: 'page_nav',
+            label: 'Climate Page',
+            icon: 'mdi:view-grid-outline',
+            col: 0,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { pageNavDirection: 'target', targetPageId: 'p2' },
+          },
+        ],
+      },
+      {
+        id: 'p2',
+        name: 'Climate',
+        tiles: [
+          {
+            id: 't-nav-next',
+            type: 'page_nav',
+            label: 'Next',
+            icon: 'mdi:arrow-right',
+            col: 0,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { pageNavDirection: 'next' },
+          },
+        ],
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+    expect(yaml).toContain('page_wrap: true');
+    expect(yaml).toContain('on_swipe_left:');
+    expect(yaml).toContain('on_swipe_right:');
+    expect(yaml).toContain('lvgl.page.next:');
+    expect(yaml).toContain('lvgl.page.previous:');
+    expect(yaml).toContain('lvgl.page.show:');
+  });
+
+  it('emits climate 1x1 modal, 2x1 steppers, 2x2 arc, and single merged sensor block', () => {
+    const project = createNewProject({
+      name: 'Thermostat Test',
+      deviceName: 'thermostat-test',
+    });
+    project.pages[0].tiles = [
+      {
+        id: 't-clim-1',
+        type: 'climate',
+        entityId: 'climate.living_room_thermostat',
+        label: 'Living Room',
+        icon: 'mdi:thermostat',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { minTemp: 16, maxTemp: 28, tempStep: 0.5, unit: '°C' },
+      },
+      {
+        id: 't-clim-2',
+        type: 'climate',
+        entityId: 'climate.living_room_thermostat',
+        label: 'Desk HVAC',
+        icon: 'mdi:thermostat',
+        col: 1,
+        row: 0,
+        colSpan: 2,
+        rowSpan: 1,
+        options: { minTemp: 16, maxTemp: 28, tempStep: 0.5, unit: '°C' },
+      },
+      {
+        id: 't-clim-3',
+        type: 'climate',
+        entityId: 'climate.bedroom_thermostat',
+        label: 'Master',
+        icon: 'mdi:thermostat',
+        col: 0,
+        row: 1,
+        colSpan: 2,
+        rowSpan: 2,
+        options: { minTemp: 16, maxTemp: 30, tempStep: 0.5, unit: '°C' },
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+    expect(yaml.match(/^sensor:$/gm) ?? []).toHaveLength(1);
+    expect(yaml).toContain('id: climate_modal_backdrop');
+    expect(yaml).toContain('- arc:');
+    expect(yaml).toContain('action: climate.set_temperature');
+    expect(yaml).toContain('action: climate.set_hvac_mode');
+    expect(yaml).toContain('attribute: current_temperature');
+    expect(yaml).toContain('attribute: temperature');
+  });
+
+  it('emits Kelvin color_temp_kelvin data and RGB data_template on extended dimmers', () => {
+    const project = createNewProject({
+      name: 'RGB Studio',
+      deviceName: 'rgb-studio',
+    });
+    project.pages[0].tiles = [
+      {
+        id: 't-rgb',
+        type: 'dimmer',
+        entityId: 'light.studio_rgb_strip',
+        label: 'Studio Strip',
+        icon: 'mdi:led-strip-variant',
+        col: 0,
+        row: 0,
+        colSpan: 2,
+        rowSpan: 1,
+        options: { supportsColorTemp: true, supportsRgb: true, minKelvin: 2200, maxKelvin: 6500 },
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+    expect(yaml).toContain('id: dimmer_modal_ct_group');
+    expect(yaml).toContain('id: dimmer_modal_rgb_group');
+    expect(yaml).toContain('color_temp_kelvin:');
+    expect(yaml).toContain('data_template:');
+    expect(yaml).toContain('rgb_color: "{{ [255, 166, 87] }}"');
+    expect(yaml).toContain('attribute: color_temp_kelvin');
+  });
+
+  it('emits fan, lock hold/pin safety with substitutions, media, and sensor gauges/thresholds', () => {
+    const project = createNewProject({
+      name: 'Full House',
+      deviceName: 'full-house',
+    });
+    project.pages[0].tiles = [
+      {
+        id: 't-fan',
+        type: 'fan',
+        entityId: 'fan.bedroom_ceiling_fan',
+        label: 'Ceiling Fan',
+        icon: 'mdi:fan',
+        col: 0,
+        row: 0,
+        colSpan: 2,
+        rowSpan: 2,
+        options: { supportsSpeed: true, supportsOscillate: true, presetModes: ['auto', 'sleep'] },
+      },
+      {
+        id: 't-lock',
+        type: 'lock',
+        entityId: 'lock.front_door_deadbolt',
+        label: 'Front Door',
+        icon: 'mdi:lock',
+        col: 2,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { safetyMode: 'pin' },
+      },
+      {
+        id: 't-garage',
+        type: 'cover',
+        entityId: 'cover.double_garage_door',
+        label: 'Garage',
+        icon: 'mdi:garage-variant',
+        col: 3,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { supportsPosition: false, safetyMode: 'hold' },
+      },
+      {
+        id: 't-media',
+        type: 'media',
+        entityId: 'media_player.living_room_speaker',
+        label: 'Speaker',
+        icon: 'mdi:speaker',
+        col: 0,
+        row: 2,
+        colSpan: 2,
+        rowSpan: 2,
+      },
+      {
+        id: 't-co2',
+        type: 'sensor',
+        entityId: 'sensor.office_co2',
+        label: 'CO2',
+        icon: 'mdi:molecule-co2',
+        col: 2,
+        row: 1,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          unit: 'ppm',
+          gaugeType: 'bar',
+          gaugeMin: 400,
+          gaugeMax: 2000,
+          thresholdDirection: 'above',
+          warnThreshold: 800,
+          critThreshold: 1000,
+        },
+      },
+      {
+        id: 't-bat',
+        type: 'sensor',
+        entityId: 'sensor.front_door_battery',
+        label: 'Battery',
+        icon: 'mdi:battery',
+        col: 3,
+        row: 1,
+        colSpan: 1,
+        rowSpan: 1,
+        options: {
+          unit: '%',
+          gaugeType: 'arc',
+          gaugeMin: 0,
+          gaugeMax: 100,
+        },
+      },
+      {
+        id: 't-door',
+        type: 'sensor',
+        entityId: 'binary_sensor.front_door_contact',
+        label: 'Entry',
+        icon: 'mdi:door-open',
+        col: 2,
+        row: 2,
+        colSpan: 1,
+        rowSpan: 1,
+        options: { deviceClass: 'door', highlightActiveAlert: true },
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+    expect(yaml).toContain('substitutions:\n  panel_pin: !secret panel_pin');
+    expect(yaml).toContain('id: pin_modal_backdrop');
+    expect(yaml).toContain('lambda: \'return id(pin_entry_buffer) == "${panel_pin}";\'');
+    expect(yaml).toContain('action: fan.set_percentage');
+    expect(yaml).toContain('action: fan.oscillate');
+    expect(yaml).toContain('action: fan.set_preset_mode');
+    expect(yaml).toContain('action: lock.unlock');
+    expect(yaml).toContain('action: media_player.volume_set');
+    expect(yaml).toContain('- bar:');
+    expect(yaml).toContain('- arc:');
+    expect(yaml).toContain('lvgl.bar.update:');
+    expect(yaml).toContain('lvgl.arc.update:');
+    expect(yaml).toContain('attribute: media_title');
+    expect(yaml.match(/^sensor:$/gm) ?? []).toHaveLength(1);
   });
 });

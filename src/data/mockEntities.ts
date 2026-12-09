@@ -3,6 +3,10 @@ export const HA_ENTITY_DOMAINS = [
   'switch',
   'input_boolean',
   'cover',
+  'climate',
+  'fan',
+  'lock',
+  'media_player',
   'sensor',
   'binary_sensor',
   'button',
@@ -33,11 +37,32 @@ export interface HaCatalogEntity {
   attributes: {
     supportedColorModes?: string[];
     brightnessPercent?: number;
+    colorTempKelvin?: number;
+    minKelvin?: number;
+    maxKelvin?: number;
+    rgbColor?: [number, number, number];
     supportsPosition?: boolean;
     currentPosition?: number;
     unitOfMeasurement?: string;
     deviceClass?: string;
     isDiagnostic?: boolean;
+    hvacModes?: string[];
+    currentTemperature?: number;
+    targetTemperature?: number;
+    minTemp?: number;
+    maxTemp?: number;
+    tempStep?: number;
+    hvacAction?: string;
+    percentage?: number;
+    oscillating?: boolean;
+    presetMode?: string;
+    presetModes?: string[];
+    supportsSpeed?: boolean;
+    supportsOscillate?: boolean;
+    volumePercent?: number;
+    isVolumeMuted?: boolean;
+    mediaTitle?: string;
+    mediaArtist?: string;
   };
 }
 
@@ -46,6 +71,10 @@ export const DOMAIN_DISPLAY_LABELS: Record<HaEntityDomain, string> = {
   switch: 'Switch',
   input_boolean: 'Boolean',
   cover: 'Cover',
+  climate: 'Climate',
+  fan: 'Fan',
+  lock: 'Lock',
+  media_player: 'Media',
   sensor: 'Sensor',
   binary_sensor: 'Binary',
   button: 'Button',
@@ -344,6 +373,147 @@ export const MOCK_HA_ENTITIES: HaCatalogEntity[] = [
     lastUpdated: minsAgo(15),
     lastReported: minsAgo(15),
     attributes: {},
+  },
+  {
+    entityId: 'climate.living_room_thermostat',
+    domain: 'climate',
+    friendlyName: 'Thermostat',
+    icon: 'mdi:thermostat',
+    state: 'heat',
+    areaId: 'living_room',
+    areaName: 'Living Room',
+    lastChanged: minsAgo(25),
+    lastUpdated: minsAgo(4),
+    lastReported: minsAgo(4),
+    attributes: {
+      hvacModes: ['heat', 'cool', 'auto', 'off'],
+      currentTemperature: 22.4,
+      targetTemperature: 21,
+      minTemp: 16,
+      maxTemp: 30,
+      tempStep: 0.5,
+      hvacAction: 'heating',
+      unitOfMeasurement: '°C',
+    },
+  },
+  {
+    entityId: 'light.studio_rgb_strip',
+    domain: 'light',
+    friendlyName: 'Studio RGB Strip',
+    icon: 'mdi:led-strip-variant',
+    state: 'on',
+    areaId: 'office',
+    areaName: 'Office',
+    lastChanged: minsAgo(55),
+    lastUpdated: minsAgo(14),
+    lastReported: minsAgo(2),
+    attributes: {
+      supportedColorModes: ['color_temp', 'rgb'],
+      brightnessPercent: 80,
+      colorTempKelvin: 3200,
+      minKelvin: 2000,
+      maxKelvin: 6500,
+      rgbColor: [14, 165, 233],
+    },
+  },
+  {
+    entityId: 'fan.bedroom_ceiling_fan',
+    domain: 'fan',
+    friendlyName: 'Ceiling Fan',
+    icon: 'mdi:fan',
+    state: 'on',
+    areaId: 'bedroom',
+    areaName: 'Bedroom',
+    lastChanged: minsAgo(75),
+    lastUpdated: minsAgo(12),
+    lastReported: minsAgo(12),
+    attributes: {
+      percentage: 66,
+      oscillating: true,
+      presetMode: 'breeze',
+      presetModes: ['low', 'medium', 'high', 'breeze'],
+      supportsSpeed: true,
+      supportsOscillate: true,
+    },
+  },
+  {
+    entityId: 'lock.front_door_deadbolt',
+    domain: 'lock',
+    friendlyName: 'Front Door Lock',
+    icon: 'mdi:lock',
+    state: 'locked',
+    areaId: 'living_room',
+    areaName: 'Living Room',
+    lastChanged: minsAgo(140),
+    lastUpdated: minsAgo(140),
+    lastReported: minsAgo(30),
+    attributes: {},
+  },
+  {
+    entityId: 'cover.double_garage_door',
+    domain: 'cover',
+    friendlyName: 'Double Garage Door',
+    icon: 'mdi:garage-variant',
+    state: 'closed',
+    areaId: 'garage',
+    areaName: 'Garage',
+    lastChanged: minsAgo(240),
+    lastUpdated: minsAgo(240),
+    lastReported: minsAgo(45),
+    attributes: {
+      deviceClass: 'garage',
+      supportsPosition: false,
+    },
+  },
+  {
+    entityId: 'media_player.living_room_speaker',
+    domain: 'media_player',
+    friendlyName: 'Living Room Speaker',
+    icon: 'mdi:speaker',
+    state: 'playing',
+    areaId: 'living_room',
+    areaName: 'Living Room',
+    lastChanged: minsAgo(15),
+    lastUpdated: minsAgo(2),
+    lastReported: minsAgo(2),
+    attributes: {
+      volumePercent: 45,
+      isVolumeMuted: false,
+      mediaTitle: 'Midnight City',
+      mediaArtist: 'M83',
+    },
+  },
+  {
+    entityId: 'sensor.office_co2',
+    domain: 'sensor',
+    friendlyName: 'Office CO2',
+    icon: 'mdi:molecule-co2',
+    state: '1120',
+    areaId: 'office',
+    areaName: 'Office',
+    lastChanged: minsAgo(6),
+    lastUpdated: minsAgo(3),
+    lastReported: minsAgo(1),
+    attributes: {
+      unitOfMeasurement: 'ppm',
+      deviceClass: 'carbon_dioxide',
+    },
+  },
+  {
+    entityId: 'sensor.front_door_battery',
+    domain: 'sensor',
+    friendlyName: 'Door Sensor Battery',
+    icon: 'mdi:battery-alert-variant-outline',
+    state: '18',
+    areaId: 'living_room',
+    areaName: 'Living Room',
+    lastChanged: minsAgo(360),
+    lastUpdated: minsAgo(60),
+    lastReported: minsAgo(60),
+    attributes: {
+      unitOfMeasurement: '%',
+      deviceClass: 'battery',
+    },
   },
 ];
 

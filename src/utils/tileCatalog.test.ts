@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MOCK_HA_ENTITIES } from '../data/mockEntities';
 import {
+  createPageNavBlueprint,
   materializeTileAtCell,
   resolveEntityTileBlueprint,
 } from './tileCatalog';
@@ -72,5 +73,43 @@ describe('tileCatalog capability mapping', () => {
     expect(placed?.colSpan).toBe(1);
     expect(placed?.rowSpan).toBe(1);
     expect(placed?.type).toBe('dimmer');
+  });
+
+  it('maps climate, RGB/CT light, fan, lock, garage cover, media_player, and page_nav blueprints', () => {
+    const byId = new Map(MOCK_HA_ENTITIES.map((entity) => [entity.entityId, entity]));
+
+    const climate = resolveEntityTileBlueprint(byId.get('climate.living_room_thermostat')!);
+    expect(climate.type).toBe('climate');
+    expect(climate.preferredSpan).toEqual({ colSpan: 2, rowSpan: 2 });
+
+    const rgbLight = resolveEntityTileBlueprint(byId.get('light.studio_rgb_strip')!);
+    expect(rgbLight.type).toBe('dimmer');
+    expect(rgbLight.options?.supportsColorTemp).toBe(true);
+    expect(rgbLight.options?.supportsRgb).toBe(true);
+
+    const fan = resolveEntityTileBlueprint(byId.get('fan.bedroom_ceiling_fan')!);
+    expect(fan.type).toBe('fan');
+    expect(fan.options?.supportsSpeed).toBe(true);
+    expect(fan.options?.supportsOscillate).toBe(true);
+
+    const lock = resolveEntityTileBlueprint(byId.get('lock.front_door_deadbolt')!);
+    expect(lock.type).toBe('lock');
+    expect(lock.options?.safetyMode).toBe('hold');
+
+    const garage = resolveEntityTileBlueprint(byId.get('cover.double_garage_door')!);
+    expect(garage.type).toBe('cover');
+    expect(garage.options?.safetyMode).toBe('hold');
+
+    const media = resolveEntityTileBlueprint(byId.get('media_player.living_room_speaker')!);
+    expect(media.type).toBe('media');
+    expect(media.preferredSpan).toEqual({ colSpan: 2, rowSpan: 1 });
+
+    const nav = createPageNavBlueprint([
+      { id: 'p1', name: 'Main', tiles: [] },
+      { id: 'p2', name: 'Room 2', tiles: [] },
+    ], 'p1');
+    expect(nav.type).toBe('page_nav');
+    expect(nav.options?.targetPageId).toBe('p2');
+    expect(createPageNavBlueprint([]).options?.pageNavDirection).toBe('next');
   });
 });

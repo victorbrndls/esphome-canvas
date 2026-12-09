@@ -749,4 +749,165 @@ describe('CanvasStage Edit / Simulate interactive parity', () => {
     });
     expect(container.querySelector('[data-testid="panel-sleep-veil"]')).toBeNull();
   });
+
+  it('supports multi-page navigation, ThermostatModal, SafetyPinModal, hold-to-confirm lock, and extended DimmerModal', async () => {
+    vi.useFakeTimers();
+
+    const entitiesById = new Map<string, HaCatalogEntity>(
+      MOCK_HA_ENTITIES.map((entity) => [entity.entityId, entity])
+    );
+    const project = createNewProject({
+      name: 'Smart Villa',
+      deviceName: 'smart-villa',
+    });
+    project.pages = [
+      {
+        id: 'page-a',
+        name: 'Controls',
+        tiles: [
+          {
+            id: 'tile-nav',
+            type: 'page_nav',
+            label: 'Go Security',
+            icon: 'mdi:view-grid-outline',
+            col: 0,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { pageNavDirection: 'target', targetPageId: 'page-b' },
+          },
+          {
+            id: 'tile-clim',
+            type: 'climate',
+            entityId: 'climate.living_room_thermostat',
+            label: 'Living HVAC',
+            icon: 'mdi:thermostat',
+            col: 1,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { minTemp: 16, maxTemp: 28, tempStep: 0.5, unit: '°C' },
+          },
+          {
+            id: 'tile-rgb',
+            type: 'dimmer',
+            entityId: 'light.studio_rgb_strip',
+            label: 'Studio RGB',
+            icon: 'mdi:led-strip-variant',
+            col: 2,
+            row: 0,
+            colSpan: 2,
+            rowSpan: 1,
+            options: { supportsColorTemp: true, supportsRgb: true, minKelvin: 2200, maxKelvin: 6500 },
+          },
+          {
+            id: 'tile-lock-hold',
+            type: 'lock',
+            entityId: 'lock.front_door_deadbolt',
+            label: 'Hold Lock',
+            icon: 'mdi:lock',
+            col: 0,
+            row: 1,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { safetyMode: 'hold' },
+          },
+        ],
+      },
+      {
+        id: 'page-b',
+        name: 'Security',
+        tiles: [
+          {
+            id: 'tile-lock-pin',
+            type: 'lock',
+            entityId: 'lock.front_door_deadbolt',
+            label: 'PIN Lock',
+            icon: 'mdi:lock',
+            col: 0,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { safetyMode: 'pin' },
+          },
+        ],
+      },
+    ];
+
+    await act(async () => {
+      root.render(<StatefulStage project={project} entitiesById={entitiesById} initialTheme="dark" />);
+    });
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    // 1. Short tap on hold-safety lock shows "Hold to confirm" hint without unlocking
+    const holdLock = getTileEl(container, 'tile-lock-hold');
+    expect(holdLock.textContent).toContain('LOCKED');
+    await act(async () => {
+      holdLock.click();
+    });
+    expect(holdLock.textContent).toContain('Hold to confirm');
+    expect(holdLock.textContent).toContain('LOCKED');
+
+    // 2. Tap 1x1 climate tile opens ThermostatModal
+    const climTile = getTileEl(container, 'tile-clim');
+    await act(async () => {
+      climTile.click();
+    });
+    expect(container.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toContain('thermostat');
+    await act(async () => {
+      findButton(container, 'Cool').click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Close thermostat modal"]')?.click();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    // 3. Long-press extended RGB/CT dimmer opens DimmerModal with Kelvin slider + RGB swatches
+    const rgbTile = getTileEl(container, 'tile-rgb');
+    await act(async () => {
+      rgbTile.dispatchEvent(createPointerEvent('pointerdown', { clientX: 250, clientY: 20 }));
+      vi.advanceTimersByTime(420);
+    });
+    const dimmerDialog = container.querySelector('[role="dialog"]');
+    expect(dimmerDialog).not.toBeNull();
+    expect(dimmerDialog?.querySelector('[aria-label="Studio RGB color temperature"]')).not.toBeNull();
+    expect(dimmerDialog?.querySelector('[aria-label="Coral color preset"]')).not.toBeNull();
+    await act(async () => {
+      rgbTile.dispatchEvent(createPointerEvent('pointerup', { clientX: 250, clientY: 20 }));
+      container.querySelector<HTMLButtonElement>('[aria-label="Close dimmer modal"]')?.click();
+    });
+
+    // 4. Tap page_nav tile navigates to Security page and unlocks PIN lock with 1234
+    await act(async () => {
+      getTileEl(container, 'tile-nav').click();
+    });
+    const pinLock = getTileEl(container, 'tile-lock-pin');
+    expect(pinLock.textContent).toContain('LOCKED');
+
+    await act(async () => {
+      pinLock.click();
+    });
+    const pinDialog = container.querySelector('[role="dialog"]');
+    expect(pinDialog?.getAttribute('aria-label')).toContain('PIN');
+
+    // Enter wrong PIN 9999 -> shows "Wrong PIN"
+    for (const d of ['9', '9', '9', '9']) {
+      await act(async () => {
+        findButton(pinDialog as HTMLElement, d).click();
+      });
+    }
+    expect(pinDialog?.textContent).toContain('Wrong PIN');
+
+    // Enter correct PIN 1234 -> unlocks and closes modal
+    for (const d of ['1', '2', '3', '4']) {
+      await act(async () => {
+        findButton(pinDialog as HTMLElement, d).click();
+      });
+    }
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(getTileEl(container, 'tile-lock-pin').textContent).toContain('OPEN');
+  });
 });

@@ -12,7 +12,13 @@ import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
 import { downloadProjectAsJson } from '../../storage/projectStorage';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
 import { CanvasMode } from '../../hooks/usePanelSimulation';
-import { CanvasProject, MAX_HEADER_ITEMS, TileInstance } from '../../types/project';
+import {
+  CanvasProject,
+  MAX_HEADER_ITEMS,
+  MAX_PANEL_PAGES,
+  TileInstance,
+  generateId,
+} from '../../types/project';
 import { downloadFirmwareZip, downloadPanelYaml } from '../../utils/firmwareExport';
 import { canPlaceTile } from '../../utils/gridLayout';
 import {
@@ -21,6 +27,7 @@ import {
   resolveHeaderConfig,
 } from '../../utils/headerHelpers';
 import {
+  createPageNavBlueprint,
   materializeTileAtCell,
   materializeTileAutoSlot,
   resolveEntityTileBlueprint,
@@ -29,7 +36,7 @@ import { MdiIcon } from '../MdiIcon';
 import { CanvasStage } from './CanvasStage';
 import { CatalogSidebar } from './CatalogSidebar';
 import { RightSidebar } from './RightSidebar';
-import { CanvasDragItem } from './dragTypes';
+import { CanvasDragItem, CatalogWidgetType } from './dragTypes';
 
 interface CanvasEditorProps {
   project: CanvasProject;
@@ -39,12 +46,27 @@ interface CanvasEditorProps {
 }
 
 export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: CanvasEditorProps) {
+  const [activePageId, setActivePageId] = useState<string>(() => project.pages[0]?.id ?? '');
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [isHeaderSelected, setIsHeaderSelected] = useState(false);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('edit');
   const [activeDrag, setActiveDrag] = useState<CanvasDragItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isExportingZip, setIsExportingZip] = useState(false);
+
+  const activePageIndex = Math.max(
+    0,
+    project.pages.findIndex((page) => page.id === activePageId)
+  );
+  const activePage = project.pages[activePageIndex] ?? project.pages[0];
+  const resolvedActivePageId = activePage?.id ?? '';
+
+  useEffect(() => {
+    if (resolvedActivePageId && resolvedActivePageId !== activePageId) {
+      setActivePageId(resolvedActivePageId);
+      setSelectedTileId(null);
+    }
+  }, [activePageId, resolvedActivePageId]);
 
   const selectTile = (tileId: string | null) => {
     setSelectedTileId(tileId);
@@ -54,6 +76,14 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   const selectHeader = () => {
     setSelectedTileId(null);
     setIsHeaderSelected(true);
+  };
+
+  const handleSelectPage = (pageId: string) => {
+    if (pageId === resolvedActivePageId) {
+      return;
+    }
+    setActivePageId(pageId);
+    setSelectedTileId(null);
   };
 
   useEffect(() => {
@@ -70,15 +100,14 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   };
 
   const board = getBoardPreset(project.boardId);
-  const activePage = project.pages[0];
   const tiles = activePage?.tiles ?? [];
   const selectedTile = tiles.find((tile) => tile.id === selectedTileId) ?? null;
 
   const updatePageTiles = (updater: (prevTiles: TileInstance[]) => TileInstance[]) => {
     onProjectChange({
       ...project,
-      pages: project.pages.map((page, index) =>
-        index === 0 ? { ...page, tiles: updater(page.tiles) } : page
+      pages: project.pages.map((page) =>
+        page.id === resolvedActivePageId ? { ...page, tiles: updater(page.tiles) } : page
       ),
     });
   };
@@ -136,6 +165,20 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     selectTile(created.id);
   };
 
+  const handleQuickAddWidget = (widgetType: CatalogWidgetType) => {
+    if (widgetType !== 'page_nav') {
+      return;
+    }
+    const blueprint = createPageNavBlueprint(project.pages, resolvedActivePageId);
+    const created = materializeTileAutoSlot(blueprint, tiles, project.grid);
+    if (!created) {
+      showTransientNotice('No space left on the grid. Remove a tile or add rows/columns.');
+      return;
+    }
+    updatePageTiles((prev) => [...prev, created]);
+    selectTile(created.id);
+  };
+
   const handleDropCatalogItem = (
     item: CanvasDragItem,
     cell: { col: number; row: number }
@@ -147,6 +190,8 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
       if (entity) {
         blueprint = resolveEntityTileBlueprint(entity);
       }
+    } else if (item.kind === 'catalog-widget' && item.widgetType === 'page_nav') {
+      blueprint = createPageNavBlueprint(project.pages, resolvedActivePageId);
     }
 
     if (!blueprint) {
@@ -198,6 +243,119 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
 
   const handleUpdateProject = (updater: (prev: CanvasProject) => CanvasProject) => {
     onProjectChange(updater(project));
+  };
+
+  const handleAddPage = () => {
+    if (project.pages.length >= MAX_PANEL_PAGES) {
+      showTransientNotice(`Up to ${MAX_PANEL_PAGES} pages supported.`);
+      return;
+    }
+    const newPageId = generateId('page');
+    const newPage = {
+      id: newPageId,
+      name: `Page ${project.pages.length + 1}`,
+      tiles: [],
+    };
+    onProjectChange({
+      ...project,
+      pages: [...project.pages, newPage],
+    });
+    setActivePageId(newPageId);
+    setSelectedTileId(null);
+  };
+
+  const handleRenamePage = (pageId: string, nextName: string) => {
+    const trimmed = nextName.trim();
+    if (!trimmed) {
+      return;
+    }
+    onProjectChange({
+      ...project,
+      pages: project.pages.map((page) => (page.id === pageId ? { ...page, name: trimmed } : page)),
+    });
+  };
+
+  const handleReorderPage = (pageId: string, direction: -1 | 1) => {
+    const idx = project.pages.findIndex((page) => page.id === pageId);
+    if (idx < 0) {
+      return;
+    }
+    const nextIdx = idx + direction;
+    if (nextIdx < 0 || nextIdx >= project.pages.length) {
+      return;
+    }
+    const nextPages = [...project.pages];
+    const [moved] = nextPages.splice(idx, 1);
+    nextPages.splice(nextIdx, 0, moved);
+    onProjectChange({
+      ...project,
+      pages: nextPages,
+    });
+  };
+
+  const handleDuplicatePage = (pageId: string) => {
+    if (project.pages.length >= MAX_PANEL_PAGES) {
+      showTransientNotice(`Up to ${MAX_PANEL_PAGES} pages supported.`);
+      return;
+    }
+    const idx = project.pages.findIndex((page) => page.id === pageId);
+    if (idx < 0) {
+      return;
+    }
+    const source = project.pages[idx];
+    const duplicatedId = generateId('page');
+    const duplicatedPage = {
+      id: duplicatedId,
+      name: `${source.name} Copy`,
+      tiles: source.tiles.map((tile) => ({
+        ...tile,
+        id: generateId('tile'),
+        ...(tile.options ? { options: { ...tile.options } } : {}),
+      })),
+    };
+    const nextPages = [...project.pages];
+    nextPages.splice(idx + 1, 0, duplicatedPage);
+    onProjectChange({
+      ...project,
+      pages: nextPages,
+    });
+    setActivePageId(duplicatedId);
+    setSelectedTileId(null);
+  };
+
+  const handleDeletePage = (pageId: string) => {
+    if (project.pages.length <= 1) {
+      return;
+    }
+    const idx = project.pages.findIndex((page) => page.id === pageId);
+    if (idx < 0) {
+      return;
+    }
+    const remaining = project.pages.filter((page) => page.id !== pageId);
+    const fallbackPage = remaining[Math.max(0, idx - 1)] ?? remaining[0];
+    const cleanedPages = remaining.map((page) => ({
+      ...page,
+      tiles: page.tiles.map((tile) => {
+        if (tile.type !== 'page_nav' || tile.options?.targetPageId !== pageId) {
+          return tile;
+        }
+        return {
+          ...tile,
+          options: {
+            ...tile.options,
+            targetPageId: fallbackPage?.id,
+          },
+        };
+      }),
+    }));
+    onProjectChange({
+      ...project,
+      pages: cleanedPages,
+    });
+    if (resolvedActivePageId === pageId && fallbackPage) {
+      setActivePageId(fallbackPage.id);
+      setSelectedTileId(null);
+    }
   };
 
   const handleDropCatalogEntityOnHeader = (entityId: string) => {
@@ -321,10 +479,12 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           onStartDrag={setActiveDrag}
           onEndDrag={() => setActiveDrag(null)}
           onQuickAddEntity={handleQuickAddEntity}
+          onQuickAddWidget={handleQuickAddWidget}
         />
 
         <CanvasStage
           project={project}
+          activePageId={resolvedActivePageId}
           tiles={tiles}
           entitiesById={haCatalog.entitiesById}
           selectedTileId={selectedTileId}
@@ -333,6 +493,12 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           mode={canvasMode}
           isLiveStreamActive={haCatalog.mode === 'live' && haCatalog.status === 'connected'}
           activeDrag={activeDrag}
+          onSelectPage={handleSelectPage}
+          onAddPage={handleAddPage}
+          onRenamePage={handleRenamePage}
+          onReorderPage={handleReorderPage}
+          onDuplicatePage={handleDuplicatePage}
+          onDeletePage={handleDeletePage}
           onModeChange={handleModeChange}
           onThemeChange={(theme) => handleUpdateProject((prev) => ({ ...prev, theme }))}
           onSelectTile={selectTile}

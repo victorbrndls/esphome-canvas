@@ -2,6 +2,7 @@ import { resolveMdiPath } from '../../data/mdiIcons';
 import {
   GEOMETRY_TOKENS,
   INTER_FONT_TOKENS,
+  LIGHT_RGB_PRESETS,
   MDI_FONT_TOKENS,
   THEME_PALETTES,
   fontTokenToCss,
@@ -15,8 +16,16 @@ interface DimmerModalProps {
   panelTheme: ThemeMode;
   isOn: boolean;
   brightness: number;
+  supportsColorTemp?: boolean;
+  supportsRgb?: boolean;
+  minKelvin?: number;
+  maxKelvin?: number;
+  colorTempKelvin?: number;
+  rgbColor?: [number, number, number];
   onToggle: () => void;
   onBrightnessChange: (value: number) => void;
+  onColorTempChange?: (kelvin: number) => void;
+  onRgbColorSelect?: (rgb: [number, number, number]) => void;
   onClose: () => void;
 }
 
@@ -27,8 +36,16 @@ export function DimmerModal({
   panelTheme,
   isOn,
   brightness,
+  supportsColorTemp = false,
+  supportsRgb = false,
+  minKelvin = 2000,
+  maxKelvin = 6500,
+  colorTempKelvin = 3200,
+  rgbColor,
   onToggle,
   onBrightnessChange,
+  onColorTempChange,
+  onRgbColorSelect,
   onClose,
 }: DimmerModalProps) {
   const palette = THEME_PALETTES[panelTheme];
@@ -47,7 +64,7 @@ export function DimmerModal({
         aria-modal="true"
         aria-label={`${tile.label} dimmer`}
         onClick={(event) => event.stopPropagation()}
-        className="flex flex-col gap-4 shadow-2xl"
+        className="flex flex-col gap-3.5 shadow-2xl"
         style={{
           width: GEOMETRY_TOKENS.modalWidthPx,
           padding: GEOMETRY_TOKENS.modalPadPx,
@@ -82,7 +99,7 @@ export function DimmerModal({
                   color: palette.textMuted,
                 }}
               >
-                Brightness
+                {supportsColorTemp || supportsRgb ? 'Light controls' : 'Brightness'}
               </div>
             </div>
           </div>
@@ -162,6 +179,85 @@ export function DimmerModal({
             );
           })}
         </div>
+
+        {/* Color Temperature (Kelvin) */}
+        {supportsColorTemp && (
+          <div className="space-y-1.5 border-t pt-2.5" style={{ borderColor: palette.tileBorder }}>
+            <div className="flex items-center justify-between">
+              <span
+                style={{
+                  ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                  color: palette.textMuted,
+                }}
+              >
+                Color Temp
+              </span>
+              <span
+                style={{
+                  ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
+                  color: palette.textPrimary,
+                }}
+              >
+                {colorTempKelvin}K
+              </span>
+            </div>
+            <InlineSlider
+              value={colorTempKelvin}
+              min={minKelvin}
+              max={maxKelvin}
+              step={50}
+              panelTheme={panelTheme}
+              accent="amber"
+              trackHeightPx={12}
+              trackBackgroundCss="linear-gradient(90deg, #ffb14a 0%, #fff3db 52%, #9fd7ff 100%)"
+              interactive
+              ariaLabel={`${tile.label} color temperature`}
+              onChange={onColorTempChange}
+            />
+          </div>
+        )}
+
+        {/* RGB Color Presets */}
+        {supportsRgb && (
+          <div className="space-y-1.5 border-t pt-2.5" style={{ borderColor: palette.tileBorder }}>
+            <span
+              className="block"
+              style={{
+                ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                color: palette.textMuted,
+              }}
+            >
+              Color
+            </span>
+            <div className="grid grid-cols-6 gap-1.5">
+              {LIGHT_RGB_PRESETS.map((preset) => {
+                const isActivePreset =
+                  isOn &&
+                  rgbColor !== undefined &&
+                  rgbColor[0] === preset.rgb[0] &&
+                  rgbColor[1] === preset.rgb[1] &&
+                  rgbColor[2] === preset.rgb[2];
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.label}
+                    aria-label={`${preset.label} color preset`}
+                    onClick={() => onRgbColorSelect?.([...preset.rgb] as [number, number, number])}
+                    className="h-6 rounded-full transition"
+                    style={{
+                      backgroundColor: preset.hex,
+                      border: isActivePreset
+                        ? `2px solid ${palette.textPrimary}`
+                        : `1px solid ${palette.tileBorder}`,
+                      boxShadow: isActivePreset ? `0 0 0 2px ${palette.modalBg}` : undefined,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

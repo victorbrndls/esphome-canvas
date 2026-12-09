@@ -421,4 +421,92 @@ describe('projectStorage & schema validation', () => {
     expect(copy!.header).not.toBe(saved.header);
     expect(copy!.header!.items[0]).not.toBe(saved.header!.items[0]);
   });
+
+  it('persists multi-page projects and new tile types/options across JSON roundtrip', () => {
+    const project = createNewProject({
+      name: 'Multi Page Home',
+      deviceName: 'multi-page-home',
+    });
+    project.pages = [
+      {
+        id: 'page-1',
+        name: 'Main',
+        tiles: [
+          {
+            id: 't-climate',
+            type: 'climate',
+            entityId: 'climate.living_room_thermostat',
+            label: 'HVAC',
+            icon: 'mdi:thermostat',
+            col: 0,
+            row: 0,
+            colSpan: 2,
+            rowSpan: 2,
+            options: { minTemp: 15, maxTemp: 29, tempStep: 0.5, unit: '°C' },
+          },
+          {
+            id: 't-nav',
+            type: 'page_nav',
+            label: 'Rooms',
+            icon: 'mdi:view-grid-outline',
+            col: 2,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { pageNavDirection: 'target', targetPageId: 'page-2' },
+          },
+        ],
+      },
+      {
+        id: 'page-2',
+        name: 'Security',
+        tiles: [
+          {
+            id: 't-lock',
+            type: 'lock',
+            entityId: 'lock.front_door_deadbolt',
+            label: 'Door',
+            icon: 'mdi:lock',
+            col: 0,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: { safetyMode: 'pin' },
+          },
+          {
+            id: 't-co2',
+            type: 'sensor',
+            entityId: 'sensor.office_co2',
+            label: 'CO2',
+            icon: 'mdi:molecule-co2',
+            col: 1,
+            row: 0,
+            colSpan: 1,
+            rowSpan: 1,
+            options: {
+              gaugeType: 'bar',
+              gaugeMin: 400,
+              gaugeMax: 2000,
+              thresholdDirection: 'above',
+              warnThreshold: 800,
+              critThreshold: 1000,
+              highlightActiveAlert: true,
+            },
+          },
+        ],
+      },
+    ];
+
+    const saved = saveProject(project);
+    const imported = importProjectFromJsonText(serializeProjectToJson(saved));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.project.pages).toHaveLength(2);
+      expect(imported.project.pages[0].tiles[0].type).toBe('climate');
+      expect(imported.project.pages[0].tiles[1].options?.targetPageId).toBe('page-2');
+      expect(imported.project.pages[1].tiles[0].options?.safetyMode).toBe('pin');
+      expect(imported.project.pages[1].tiles[1].options?.gaugeType).toBe('bar');
+      expect(imported.project.pages[1].tiles[1].options?.critThreshold).toBe(1000);
+    }
+  });
 });

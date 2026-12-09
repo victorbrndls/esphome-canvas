@@ -18,6 +18,9 @@ export const SECRETS_EXAMPLE_FILENAME = 'secrets.yaml.example';
  */
 export function generateSecretsYamlExample(project?: CanvasProject): string {
   const usesSecretEncryption = project?.apiEncryptionMode === 'secret';
+  const usesSafetyPin = Boolean(
+    project?.pages.some((page) => page.tiles.some((tile) => tile.options?.safetyMode === 'pin'))
+  );
   const lines = [
     '# ESPHome Secrets Template',
     '# 1. Copy or rename this file to secrets.yaml in the same folder as panel.yaml.',
@@ -36,6 +39,10 @@ export function generateSecretsYamlExample(project?: CanvasProject): string {
       ? normalizeNoiseKeyInput(project.apiEncryptionKey)
       : generateApiEncryptionKey();
     lines.push(`${secretName}: "${key}"`);
+  }
+
+  if (usesSafetyPin) {
+    lines.push('panel_pin: "1234"');
   }
 
   lines.push('');

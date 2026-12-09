@@ -10,6 +10,9 @@ import { isDimmableLight } from '../utils/tileCatalog';
 
 export const HA_COVER_SUPPORT_SET_POSITION = 4;
 export const HA_LIGHT_LEGACY_SUPPORT_BRIGHTNESS = 1;
+export const HA_FAN_SUPPORT_SET_SPEED = 1;
+export const HA_FAN_SUPPORT_OSCILLATE = 2;
+export const HA_FAN_SUPPORT_PRESET_MODE = 8;
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 12_000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
@@ -125,7 +128,7 @@ function resolveBrowserProtocol(explicitProtocol?: string): string | undefined {
 }
 
 export const HA_STATES_JINJA_TEMPLATE = `{%- set ns = namespace(items=[]) -%}
-{%- for d in ['light','switch','input_boolean','cover','sensor','binary_sensor','button','automation','scene','script'] -%}
+{%- for d in ['light','switch','input_boolean','cover','climate','fan','lock','media_player','sensor','binary_sensor','button','automation','scene','script'] -%}
 {%- for s in states[d] -%}
 {%- set ns.items = ns.items + [{
   'entity_id': s.entity_id,
@@ -142,7 +145,29 @@ export const HA_STATES_JINJA_TEMPLATE = `{%- set ns = namespace(items=[]) -%}
     'supported_color_modes': (s.attributes.supported_color_modes | map('string') | list) if s.attributes.supported_color_modes is defined and s.attributes.supported_color_modes is not none else none,
     'supported_features': s.attributes.supported_features | default(none),
     'brightness': s.attributes.brightness | default(none),
+    'color_temp_kelvin': s.attributes.color_temp_kelvin | default(none),
+    'min_color_temp_kelvin': s.attributes.min_color_temp_kelvin | default(none),
+    'max_color_temp_kelvin': s.attributes.max_color_temp_kelvin | default(none),
+    'color_temp': s.attributes.color_temp | default(none),
+    'min_mireds': s.attributes.min_mireds | default(none),
+    'max_mireds': s.attributes.max_mireds | default(none),
+    'rgb_color': s.attributes.rgb_color | default(none),
     'current_position': s.attributes.current_position | default(none),
+    'hvac_modes': s.attributes.hvac_modes | default(none),
+    'current_temperature': s.attributes.current_temperature | default(none),
+    'temperature': s.attributes.temperature | default(none),
+    'min_temp': s.attributes.min_temp | default(none),
+    'max_temp': s.attributes.max_temp | default(none),
+    'target_temp_step': s.attributes.target_temp_step | default(none),
+    'hvac_action': s.attributes.hvac_action | default(none),
+    'percentage': s.attributes.percentage | default(none),
+    'oscillating': s.attributes.oscillating | default(none),
+    'preset_mode': s.attributes.preset_mode | default(none),
+    'preset_modes': s.attributes.preset_modes | default(none),
+    'volume_level': s.attributes.volume_level | default(none),
+    'is_volume_muted': s.attributes.is_volume_muted | default(none),
+    'media_title': s.attributes.media_title | default(none),
+    'media_artist': s.attributes.media_artist | default(none),
     'restored': s.attributes.restored | default(none)
   }
 }] -%}
@@ -235,7 +260,7 @@ export function parseHaStatesSnapshotJson(rawText: string): ParseHaSnapshotResul
     return {
       ok: false,
       error:
-        'No supported entities found in this JSON snapshot. Supported domains: light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.',
+        'No supported entities found in this JSON snapshot. Supported domains: light, switch, input_boolean, cover, climate, fan, lock, media_player, sensor, binary_sensor, button, automation, scene, and script.',
     };
   }
 
@@ -346,8 +371,20 @@ function inferDefaultIcon(
         return 'mdi:door-open';
       }
       return 'mdi:blinds';
+    case 'climate':
+      return 'mdi:thermostat';
+    case 'fan':
+      return 'mdi:fan';
+    case 'lock':
+      return 'mdi:lock';
+    case 'media_player':
+      if (dc === 'tv' || /\btv\b|television/.test(hint)) {
+        return 'mdi:television';
+      }
+      return 'mdi:speaker';
     case 'sensor': {
       if (dc === 'battery') return 'mdi:battery';
+      if (dc === 'carbon_dioxide') return 'mdi:molecule-co2';
       if (dc === 'temperature') return 'mdi:thermometer';
       if (dc === 'humidity') return 'mdi:water-percent';
       if (dc === 'power' || dc === 'energy') return 'mdi:flash-outline';
@@ -637,6 +674,48 @@ export function normalizeHaState(
       const clampedBrightness = Math.min(255, Math.max(0, attrs.brightness));
       normalizedAttrs.brightnessPercent = Math.round((clampedBrightness / 255) * 100);
     }
+
+    const miredToKelvin = (mired: unknown): number | undefined =>
+      typeof mired === 'number' && Number.isFinite(mired) && mired > 0
+        ? Math.round(1_000_000 / mired)
+        : undefined;
+
+    const colorTempKelvin =
+      typeof attrs.color_temp_kelvin === 'number' && Number.isFinite(attrs.color_temp_kelvin)
+        ? Math.round(attrs.color_temp_kelvin)
+        : miredToKelvin(attrs.color_temp);
+    if (colorTempKelvin !== undefined) {
+      normalizedAttrs.colorTempKelvin = colorTempKelvin;
+    }
+
+    const minKelvin =
+      typeof attrs.min_color_temp_kelvin === 'number' &&
+      Number.isFinite(attrs.min_color_temp_kelvin)
+        ? Math.round(attrs.min_color_temp_kelvin)
+        : miredToKelvin(attrs.max_mireds);
+    const maxKelvin =
+      typeof attrs.max_color_temp_kelvin === 'number' &&
+      Number.isFinite(attrs.max_color_temp_kelvin)
+        ? Math.round(attrs.max_color_temp_kelvin)
+        : miredToKelvin(attrs.min_mireds);
+    if (minKelvin !== undefined) {
+      normalizedAttrs.minKelvin = minKelvin;
+    }
+    if (maxKelvin !== undefined) {
+      normalizedAttrs.maxKelvin = maxKelvin;
+    }
+
+    if (
+      Array.isArray(attrs.rgb_color) &&
+      attrs.rgb_color.length === 3 &&
+      attrs.rgb_color.every((v) => typeof v === 'number' && Number.isFinite(v))
+    ) {
+      normalizedAttrs.rgbColor = [
+        Math.min(255, Math.max(0, Math.round(attrs.rgb_color[0]))),
+        Math.min(255, Math.max(0, Math.round(attrs.rgb_color[1]))),
+        Math.min(255, Math.max(0, Math.round(attrs.rgb_color[2]))),
+      ];
+    }
   } else if (domain === 'cover') {
     const hasCurrentPosition =
       typeof attrs.current_position === 'number' && Number.isFinite(attrs.current_position);
@@ -651,6 +730,79 @@ export function normalizeHaState(
     if (hasCurrentPosition) {
       const clampedPosition = Math.min(100, Math.max(0, attrs.current_position as number));
       normalizedAttrs.currentPosition = Math.round(clampedPosition);
+    }
+  } else if (domain === 'climate') {
+    if (Array.isArray(attrs.hvac_modes)) {
+      const hvacModes = attrs.hvac_modes
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .map((m) => m.trim().toLowerCase());
+      if (hvacModes.length > 0) {
+        normalizedAttrs.hvacModes = hvacModes;
+      }
+    }
+    if (typeof attrs.current_temperature === 'number' && Number.isFinite(attrs.current_temperature)) {
+      normalizedAttrs.currentTemperature = attrs.current_temperature;
+    }
+    if (typeof attrs.temperature === 'number' && Number.isFinite(attrs.temperature)) {
+      normalizedAttrs.targetTemperature = attrs.temperature;
+    }
+    if (typeof attrs.min_temp === 'number' && Number.isFinite(attrs.min_temp)) {
+      normalizedAttrs.minTemp = attrs.min_temp;
+    }
+    if (typeof attrs.max_temp === 'number' && Number.isFinite(attrs.max_temp)) {
+      normalizedAttrs.maxTemp = attrs.max_temp;
+    }
+    if (typeof attrs.target_temp_step === 'number' && Number.isFinite(attrs.target_temp_step)) {
+      normalizedAttrs.tempStep = attrs.target_temp_step;
+    }
+    if (typeof attrs.hvac_action === 'string' && attrs.hvac_action.trim()) {
+      normalizedAttrs.hvacAction = attrs.hvac_action.trim().toLowerCase();
+    }
+    if (typeof attrs.unit_of_measurement === 'string' && attrs.unit_of_measurement.trim()) {
+      normalizedAttrs.unitOfMeasurement = attrs.unit_of_measurement.trim();
+    }
+  } else if (domain === 'fan') {
+    const hasPct = typeof attrs.percentage === 'number' && Number.isFinite(attrs.percentage);
+    if (hasPct) {
+      normalizedAttrs.percentage = Math.min(100, Math.max(0, Math.round(attrs.percentage as number)));
+    }
+    if (typeof attrs.oscillating === 'boolean') {
+      normalizedAttrs.oscillating = attrs.oscillating;
+    }
+    if (typeof attrs.preset_mode === 'string' && attrs.preset_mode.trim()) {
+      normalizedAttrs.presetMode = attrs.preset_mode.trim();
+    }
+    if (Array.isArray(attrs.preset_modes)) {
+      const presetModes = attrs.preset_modes
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .map((m) => m.trim());
+      if (presetModes.length > 0) {
+        normalizedAttrs.presetModes = presetModes;
+      }
+    }
+    if (typeof attrs.supported_features === 'number' && Number.isFinite(attrs.supported_features)) {
+      const features = Math.trunc(attrs.supported_features);
+      normalizedAttrs.supportsSpeed = (features & HA_FAN_SUPPORT_SET_SPEED) !== 0;
+      normalizedAttrs.supportsOscillate = (features & HA_FAN_SUPPORT_OSCILLATE) !== 0;
+    } else {
+      normalizedAttrs.supportsSpeed = hasPct;
+      normalizedAttrs.supportsOscillate = typeof attrs.oscillating === 'boolean';
+    }
+  } else if (domain === 'media_player') {
+    if (typeof attrs.volume_level === 'number' && Number.isFinite(attrs.volume_level)) {
+      normalizedAttrs.volumePercent = Math.min(
+        100,
+        Math.max(0, Math.round(attrs.volume_level * 100))
+      );
+    }
+    if (typeof attrs.is_volume_muted === 'boolean') {
+      normalizedAttrs.isVolumeMuted = attrs.is_volume_muted;
+    }
+    if (typeof attrs.media_title === 'string' && attrs.media_title.trim()) {
+      normalizedAttrs.mediaTitle = attrs.media_title.trim();
+    }
+    if (typeof attrs.media_artist === 'string' && attrs.media_artist.trim()) {
+      normalizedAttrs.mediaArtist = attrs.media_artist.trim();
     }
   } else if (domain === 'sensor') {
     if (typeof attrs.unit_of_measurement === 'string' && attrs.unit_of_measurement.trim()) {

@@ -1,4 +1,4 @@
-import { DragEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent, PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   mdiAlertCircleOutline,
   mdiCursorDefaultClickOutline,
@@ -27,17 +27,23 @@ import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
 import { GridRect, canPlaceTile } from '../../utils/gridLayout';
 import { resolveHeaderConfig } from '../../utils/headerHelpers';
 import {
+  lightSupportsColorTemp,
+  lightSupportsRgb,
   resolveCatalogDropSpan,
   resolveEntityTileBlueprint,
 } from '../../utils/tileCatalog';
 import { MdiIcon } from '../MdiIcon';
 import { DimmerModal } from './DimmerModal';
+import { PageTabBar } from './PageTabBar';
 import { PanelHeader } from './PanelHeader';
+import { SafetyPinModal } from './SafetyPinModal';
+import { ThermostatModal } from './ThermostatModal';
 import { TileCard } from './TileCard';
 import { CanvasDragItem, DRAG_MIME_TYPE, isCanvasDragItem } from './dragTypes';
 
 interface CanvasStageProps {
   project: CanvasProject;
+  activePageId?: string;
   tiles: TileInstance[];
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
   selectedTileId: string | null;
@@ -46,6 +52,12 @@ interface CanvasStageProps {
   mode?: CanvasMode;
   isLiveStreamActive?: boolean;
   activeDrag: CanvasDragItem | null;
+  onSelectPage?: (pageId: string) => void;
+  onAddPage?: () => void;
+  onRenamePage?: (pageId: string, nextName: string) => void;
+  onReorderPage?: (pageId: string, direction: -1 | 1) => void;
+  onDuplicatePage?: (pageId: string) => void;
+  onDeletePage?: (pageId: string) => void;
   onModeChange?: (mode: CanvasMode) => void;
   onThemeChange: (theme: ThemeMode) => void;
   onSelectTile: (tileId: string | null) => void;
@@ -106,6 +118,7 @@ function resolveNearestTrackIndex(
 
 export function CanvasStage({
   project,
+  activePageId,
   tiles,
   entitiesById,
   selectedTileId,
@@ -114,6 +127,12 @@ export function CanvasStage({
   mode: controlledMode,
   isLiveStreamActive = false,
   activeDrag,
+  onSelectPage,
+  onAddPage,
+  onRenamePage,
+  onReorderPage,
+  onDuplicatePage,
+  onDeletePage,
   onModeChange,
   onThemeChange,
   onSelectTile,
@@ -127,9 +146,39 @@ export function CanvasStage({
   const board = getBoardPreset(project.boardId);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [uncontrolledMode, setUncontrolledMode] = useState<CanvasMode>('edit');
+  const [uncontrolledPageId, setUncontrolledPageId] = useState<string>(
+    () => project.pages[0]?.id ?? ''
+  );
   const [stageContainerWidth, setStageContainerWidth] = useState<number>(0);
   const gridSurfaceRef = useRef<HTMLDivElement | null>(null);
   const bezelMeasureRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const resolvedActivePageId = activePageId ?? uncontrolledPageId;
+  const activePageIndex = Math.max(
+    0,
+    project.pages.findIndex((page) => page.id === resolvedActivePageId)
+  );
+  const activePage = project.pages[activePageIndex] ?? project.pages[0];
+  const displayTiles = activePageId !== undefined ? tiles : (activePage?.tiles ?? tiles);
+
+  const handleSelectPageById = (nextPageId: string) => {
+    if (activePageId === undefined) {
+      setUncontrolledPageId(nextPageId);
+    }
+    onSelectPage?.(nextPageId);
+  };
+
+  const handleSelectPageByIndex = (nextIndex: number) => {
+    if (project.pages.length === 0) {
+      return;
+    }
+    const wrapped = (nextIndex + project.pages.length) % project.pages.length;
+    const target = project.pages[wrapped];
+    if (target) {
+      handleSelectPageById(target.id);
+    }
+  };
 
   const mode = controlledMode ?? uncontrolledMode;
   const setMode = (nextMode: CanvasMode) => {
@@ -183,8 +232,13 @@ export function CanvasStage({
   const scaledBezelWidth = Math.round(bezelWidth * bezelScale);
   const scaledBezelHeight = Math.round(bezelHeight * bezelScale);
 
+  const allProjectTiles = useMemo(
+    () => project.pages.flatMap((page) => page.tiles),
+    [project.pages]
+  );
+
   const simulation = usePanelSimulation({
-    tiles,
+    tiles: activePageId !== undefined ? allProjectTiles : displayTiles,
     headerItems: project.showHeader ? headerConfig.items : [],
     entitiesById,
   });
@@ -192,7 +246,7 @@ export function CanvasStage({
   const faultTargetOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: Array<{ key: string; label: string }> = [];
-    for (const tile of tiles) {
+    for (const tile of displayTiles) {
       const key = getSimBindingKey(tile);
       if (seen.has(key)) {
         continue;
@@ -220,10 +274,10 @@ export function CanvasStage({
       }
     }
     return options;
-  }, [entitiesById, headerConfig.items, project.showHeader, tiles]);
+  }, [displayTiles, entitiesById, headerConfig.items, project.showHeader]);
 
   const activeModalTile = isSimulate && simulation.activeDimmerModalTileId
-    ? tiles.find((tile) => tile.id === simulation.activeDimmerModalTileId) ?? null
+    ? allProjectTiles.find((tile) => tile.id === simulation.activeDimmerModalTileId) ?? null
     : null;
   const activeModalEntity = activeModalTile?.entityId
     ? entitiesById.get(activeModalTile.entityId)
@@ -231,6 +285,24 @@ export function CanvasStage({
   const activeModalSimState = activeModalTile
     ? simulation.getTileSimState(activeModalTile, activeModalEntity)
     : null;
+
+  const activeClimateModalTile = isSimulate && simulation.activeClimateModalTileId
+    ? allProjectTiles.find((tile) => tile.id === simulation.activeClimateModalTileId) ?? null
+    : null;
+  const activeClimateModalEntity = activeClimateModalTile?.entityId
+    ? entitiesById.get(activeClimateModalTile.entityId)
+    : undefined;
+  const activeClimateModalSimState = activeClimateModalTile
+    ? simulation.getTileSimState(activeClimateModalTile, activeClimateModalEntity)
+    : null;
+
+  const activePinModalTile = isSimulate && simulation.activePinModalTileId
+    ? allProjectTiles.find((tile) => tile.id === simulation.activePinModalTileId) ?? null
+    : null;
+  const activePinModalEntity = activePinModalTile?.entityId
+    ? entitiesById.get(activePinModalTile.entityId)
+    : undefined;
+  const hasAnyPinTile = allProjectTiles.some((tile) => tile.options?.safetyMode === 'pin');
 
   const computeDragFootprint = (
     dragItem: CanvasDragItem | null,
@@ -241,7 +313,7 @@ export function CanvasStage({
     }
 
     if (dragItem.kind === 'canvas-tile') {
-      const tile = tiles.find((item) => item.id === dragItem.tileId);
+      const tile = displayTiles.find((item) => item.id === dragItem.tileId);
       if (!tile) {
         return null;
       }
@@ -255,7 +327,21 @@ export function CanvasStage({
       };
       return {
         rect,
-        valid: canPlaceTile(tiles, rect, project.grid, tile.id),
+        valid: canPlaceTile(displayTiles, rect, project.grid, tile.id),
+      };
+    }
+
+    if (dragItem.kind === 'catalog-widget') {
+      const span = { colSpan: 1 as const, rowSpan: 1 as const };
+      const rect: GridRect = {
+        col: cell.col,
+        row: cell.row,
+        colSpan: span.colSpan,
+        rowSpan: span.rowSpan,
+      };
+      return {
+        rect,
+        valid: canPlaceTile(displayTiles, rect, project.grid),
       };
     }
 
@@ -264,7 +350,7 @@ export function CanvasStage({
       return null;
     }
     const blueprint = resolveEntityTileBlueprint(entity);
-    const resolvedSpan = resolveCatalogDropSpan(blueprint, cell, tiles, project.grid);
+    const resolvedSpan = resolveCatalogDropSpan(blueprint, cell, displayTiles, project.grid);
     const span = resolvedSpan ?? blueprint.preferredSpan;
     const rect: GridRect = {
       col: cell.col,
@@ -531,6 +617,11 @@ export function CanvasStage({
           )}
 
           <div className="flex items-center gap-2">
+            {hasAnyPinTile && (
+              <span className="stitch-mono rounded-full border border-white/[0.12] bg-[#0b0c10] px-2.5 py-1 text-[10px] text-[#f2f3f5]/75">
+                PIN: 1234
+              </span>
+            )}
             {isLiveStreamActive && (
               <span
                 title="Receiving live state updates from Home Assistant; interactions here remain local preview only"
@@ -550,6 +641,20 @@ export function CanvasStage({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Page Tab Bar */}
+      {onAddPage && onRenamePage && onReorderPage && onDuplicatePage && onDeletePage && (
+        <PageTabBar
+          pages={project.pages}
+          activePageId={activePage?.id ?? resolvedActivePageId}
+          onSelectPage={handleSelectPageById}
+          onAddPage={onAddPage}
+          onRenamePage={onRenamePage}
+          onReorderPage={onReorderPage}
+          onDuplicatePage={onDuplicatePage}
+          onDeletePage={onDeletePage}
+        />
       )}
 
       {/* Hardware Bezel + Exact Board Viewport (480x480) */}
@@ -597,6 +702,7 @@ export function CanvasStage({
           {project.showHeader && (
             <PanelHeader
               project={project}
+              pageIndex={activePageIndex}
               panelTheme={theme}
               mode={mode}
               entitiesById={entitiesById}
@@ -604,6 +710,7 @@ export function CanvasStage({
               isSelected={isHeaderSelected}
               activeDrag={activeDrag}
               onSelectHeader={onSelectHeader}
+              onSelectPage={handleSelectPageByIndex}
               onDropCatalogEntity={onDropCatalogEntityOnHeader}
               onEndDrag={onEndDrag}
             />
@@ -614,6 +721,29 @@ export function CanvasStage({
             ref={gridSurfaceRef}
             onDragOver={handleGridDragOver}
             onDrop={handleGridDrop}
+            onPointerDownCapture={(event: PointerEvent<HTMLDivElement>) => {
+              if (!isSimulate || project.pages.length <= 1) {
+                return;
+              }
+              const target = event.target as Element | null;
+              if (target?.closest('[role="slider"], [data-no-page-swipe="true"]')) {
+                swipeStartRef.current = null;
+                return;
+              }
+              swipeStartRef.current = { x: event.clientX, y: event.clientY };
+            }}
+            onPointerUpCapture={(event: PointerEvent<HTMLDivElement>) => {
+              if (!isSimulate || !swipeStartRef.current || project.pages.length <= 1) {
+                swipeStartRef.current = null;
+                return;
+              }
+              const dx = event.clientX - swipeStartRef.current.x;
+              const dy = event.clientY - swipeStartRef.current.y;
+              swipeStartRef.current = null;
+              if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                handleSelectPageByIndex(activePageIndex + (dx < 0 ? 1 : -1));
+              }
+            }}
             className="relative grid min-h-0 flex-1"
             style={{
               padding: geometry.gridPad,
@@ -656,7 +786,7 @@ export function CanvasStage({
               )}
 
             {/* Placed Tiles */}
-            {tiles.map((tile) => {
+            {displayTiles.map((tile) => {
               const entity = tile.entityId ? entitiesById.get(tile.entityId) : undefined;
               const simState = simulation.getTileSimState(tile, entity);
 
@@ -665,6 +795,7 @@ export function CanvasStage({
                   key={tile.id}
                   tile={tile}
                   entity={entity}
+                  pages={project.pages}
                   panelTheme={theme}
                   mode={mode}
                   isSelected={tile.id === selectedTileId}
@@ -685,12 +816,46 @@ export function CanvasStage({
                     simulation.runCoverCommand(tile, entity, command)
                   }
                   onSimAction={() => simulation.runAction(tile, entity)}
+                  onSimOpenClimateModal={() => simulation.openClimateModal(tile, entity)}
+                  onSimClimateStep={(delta) => simulation.stepClimateTargetTemp(tile, entity, delta)}
+                  onSimClimateTempChange={(temp) =>
+                    simulation.setClimateTargetTemp(tile, entity, temp)
+                  }
+                  onSimClimateModeChange={(nextMode) =>
+                    simulation.setClimateHvacMode(tile, entity, nextMode)
+                  }
+                  onSimFanToggle={() => simulation.toggleFan(tile, entity)}
+                  onSimFanSpeedChange={(pct) => simulation.setFanPercentage(tile, entity, pct)}
+                  onSimFanOscillateToggle={() => simulation.toggleFanOscillate(tile, entity)}
+                  onSimFanPresetCycle={() => simulation.cycleFanPreset(tile, entity)}
+                  onSimLockToggle={() => simulation.toggleLock(tile, entity)}
+                  onSimRequestPin={(command) => simulation.openPinModal(tile, entity, command)}
+                  onSimMediaPlayPause={() => simulation.toggleMediaPlayPause(tile, entity)}
+                  onSimMediaVolumeChange={(vol) => simulation.setMediaVolume(tile, entity, vol)}
+                  onSimMediaMuteToggle={() => simulation.toggleMediaMute(tile, entity)}
+                  onSimNavigatePage={(navTile) => {
+                    const dir = navTile.options?.pageNavDirection ?? 'target';
+                    if (dir === 'next') {
+                      handleSelectPageByIndex(activePageIndex + 1);
+                    } else if (dir === 'previous') {
+                      handleSelectPageByIndex(activePageIndex - 1);
+                    } else if (navTile.options?.targetPageId) {
+                      const targetExists = project.pages.some(
+                        (p) => p.id === navTile.options?.targetPageId
+                      );
+                      if (targetExists) {
+                        handleSelectPageById(navTile.options.targetPageId);
+                      }
+                    } else {
+                      handleSelectPageByIndex(activePageIndex + 1);
+                    }
+                  }}
                 />
               );
             })}
 
             {/* Empty State Hint */}
-            {tiles.length === 0 && !activeDrag && (
+            {displayTiles.length === 0 && !activeDrag && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8 text-center">
                 <div
                   className="max-w-xs border px-4 py-3"
@@ -718,18 +883,101 @@ export function CanvasStage({
             )}
           </div>
 
-          {/* 1x1 Dimmer Long-Press Modal Overlay */}
+          {/* 1x1 & Color/RGB Dimmer Long-Press Modal Overlay */}
           {activeModalTile && activeModalSimState && (
             <DimmerModal
               tile={activeModalTile}
               panelTheme={theme}
               isOn={activeModalSimState.isOn}
               brightness={activeModalSimState.brightness}
+              supportsColorTemp={lightSupportsColorTemp(activeModalEntity, activeModalTile)}
+              supportsRgb={lightSupportsRgb(activeModalEntity, activeModalTile)}
+              minKelvin={
+                activeModalTile.options?.minKelvin ??
+                activeModalEntity?.attributes.minKelvin ??
+                2000
+              }
+              maxKelvin={
+                activeModalTile.options?.maxKelvin ??
+                activeModalEntity?.attributes.maxKelvin ??
+                6500
+              }
+              colorTempKelvin={activeModalSimState.colorTempKelvin}
+              rgbColor={activeModalSimState.rgbColor ?? undefined}
               onToggle={() => simulation.toggleTile(activeModalTile, activeModalEntity)}
               onBrightnessChange={(value) =>
                 simulation.setBrightness(activeModalTile, activeModalEntity, value)
               }
+              onColorTempChange={(kelvin) =>
+                simulation.setColorTempKelvin(activeModalTile, activeModalEntity, kelvin)
+              }
+              onRgbColorSelect={(rgb) =>
+                simulation.setLightRgbColor(activeModalTile, activeModalEntity, rgb)
+              }
               onClose={simulation.closeDimmerModal}
+            />
+          )}
+
+          {/* Thermostat Modal Overlay */}
+          {activeClimateModalTile && activeClimateModalSimState && (
+            <ThermostatModal
+              tile={activeClimateModalTile}
+              panelTheme={theme}
+              hvacMode={activeClimateModalSimState.hvacMode}
+              currentTemp={activeClimateModalSimState.currentTemp}
+              targetTemp={activeClimateModalSimState.targetTemp}
+              hvacModes={
+                activeClimateModalTile.options?.hvacModes ??
+                activeClimateModalEntity?.attributes.hvacModes ??
+                ['heat', 'cool', 'auto', 'off']
+              }
+              onStepTemp={(delta) =>
+                simulation.stepClimateTargetTemp(
+                  activeClimateModalTile,
+                  activeClimateModalEntity,
+                  delta
+                )
+              }
+              onTargetTempChange={(temp) =>
+                simulation.setClimateTargetTemp(
+                  activeClimateModalTile,
+                  activeClimateModalEntity,
+                  temp
+                )
+              }
+              onHvacModeChange={(nextMode) =>
+                simulation.setClimateHvacMode(
+                  activeClimateModalTile,
+                  activeClimateModalEntity,
+                  nextMode
+                )
+              }
+              onClose={simulation.closeClimateModal}
+            />
+          )}
+
+          {/* Safety PIN Modal Overlay */}
+          {activePinModalTile && simulation.pendingPinCommand && (
+            <SafetyPinModal
+              title={activePinModalTile.label}
+              actionLabel={
+                simulation.pendingPinCommand === 'toggle_lock'
+                  ? 'Confirm lock action'
+                  : simulation.pendingPinCommand === 'open'
+                    ? 'Confirm open'
+                    : 'Confirm close'
+              }
+              panelTheme={theme}
+              onConfirm={() => {
+                const cmd = simulation.pendingPinCommand;
+                if (cmd === 'toggle_lock') {
+                  simulation.toggleLock(activePinModalTile, activePinModalEntity);
+                } else if (cmd) {
+                  simulation.runCoverCommand(activePinModalTile, activePinModalEntity, cmd);
+                }
+                simulation.closePinModal();
+              }}
+              onClose={simulation.closePinModal}
             />
           )}
 

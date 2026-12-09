@@ -37,6 +37,7 @@ interface PanelHeaderProps {
   isSelected?: boolean;
   activeDrag?: CanvasDragItem | null;
   onSelectHeader?: () => void;
+  onSelectPage?: (pageIndex: number) => void;
   onDropCatalogEntity?: (entityId: string) => void;
   onEndDrag?: () => void;
 }
@@ -71,6 +72,7 @@ export function PanelHeader({
   isSelected = false,
   activeDrag = null,
   onSelectHeader,
+  onSelectPage,
   onDropCatalogEntity,
   onEndDrag,
 }: PanelHeaderProps) {
@@ -441,6 +443,97 @@ export function PanelHeader({
           </span>
         )}
       </div>
+
+      {project.pages.length > 1 && (
+        <div
+          data-testid="header-page-nav"
+          className="flex shrink-0 items-center"
+          style={{ gap: 4 }}
+        >
+          <button
+            type="button"
+            aria-label="Previous page"
+            onClick={(event) => {
+              if (!onSelectPage) return;
+              event.stopPropagation();
+              onSelectPage((pageIndex - 1 + project.pages.length) % project.pages.length);
+            }}
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: GEOMETRY_TOKENS.headerChipRadiusPx,
+              backgroundColor: palette.subPillBg,
+              color: palette.subPillText,
+            }}
+            className={`inline-flex items-center justify-center ${
+              onSelectPage ? 'cursor-pointer' : 'pointer-events-none'
+            }`}
+          >
+            <MdiIcon path={resolveMdiPath('mdi:chevron-left')} size={MDI_FONT_TOKENS.xs.sizePx} />
+          </button>
+
+          {project.pages.length <= 4 && headerConfig.items.length < 3 ? (
+            <div className="flex items-center" style={{ gap: 3 }}>
+              {project.pages.map((page, idx) => {
+                const isCurrent = idx === pageIndex;
+                return (
+                  <button
+                    key={page.id}
+                    type="button"
+                    aria-label={`Page ${idx + 1}: ${page.name}`}
+                    aria-current={isCurrent ? 'page' : undefined}
+                    onClick={(event) => {
+                      if (!onSelectPage) return;
+                      event.stopPropagation();
+                      onSelectPage(idx);
+                    }}
+                    style={{
+                      width: isCurrent ? 6 : 4,
+                      height: isCurrent ? 6 : 4,
+                      borderRadius: 999,
+                      backgroundColor: isCurrent ? palette.headerText : palette.headerMutedText,
+                      opacity: isCurrent ? 1 : 0.45,
+                    }}
+                    className={onSelectPage ? 'cursor-pointer' : 'pointer-events-none'}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <span
+              className="font-mono"
+              style={{
+                ...fontTokenToCss(INTER_FONT_TOKENS.caption),
+                color: palette.headerMutedText,
+              }}
+            >
+              {pageIndex + 1}/{project.pages.length}
+            </span>
+          )}
+
+          <button
+            type="button"
+            aria-label="Next page"
+            onClick={(event) => {
+              if (!onSelectPage) return;
+              event.stopPropagation();
+              onSelectPage((pageIndex + 1) % project.pages.length);
+            }}
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: GEOMETRY_TOKENS.headerChipRadiusPx,
+              backgroundColor: palette.subPillBg,
+              color: palette.subPillText,
+            }}
+            className={`inline-flex items-center justify-center ${
+              onSelectPage ? 'cursor-pointer' : 'pointer-events-none'
+            }`}
+          >
+            <MdiIcon path={resolveMdiPath('mdi:chevron-right')} size={MDI_FONT_TOKENS.xs.sizePx} />
+          </button>
+        </div>
+      )}
 
       {headerConfig.items.length > 0 && (
         <div

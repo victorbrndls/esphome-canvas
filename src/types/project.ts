@@ -40,6 +40,12 @@ export type TileSlotContent =
 export type TimestampFormat = 'relative' | 'clock';
 
 export const MAX_HEADER_ITEMS = 4 as const;
+export const MAX_PANEL_PAGES = 8 as const;
+
+export type PageNavDirection = 'target' | 'next' | 'previous';
+export type SafetyConfirmMode = 'none' | 'hold' | 'pin';
+export type SensorGaugeType = 'none' | 'bar' | 'arc';
+export type ThresholdDirection = 'above' | 'below';
 
 export type HeaderTitleMode = 'project' | 'page' | 'custom' | 'none';
 export type HeaderApiStatusMode = 'dot' | 'warn_offline' | 'none';
@@ -95,6 +101,27 @@ export interface TileOptions {
   subtitleContent?: TileSlotContent;
   badgeContent?: TileSlotContent;
   timestampFormat?: TimestampFormat;
+  targetPageId?: string;
+  pageNavDirection?: PageNavDirection;
+  minTemp?: number;
+  maxTemp?: number;
+  tempStep?: number;
+  hvacModes?: string[];
+  supportsColorTemp?: boolean;
+  supportsRgb?: boolean;
+  minKelvin?: number;
+  maxKelvin?: number;
+  supportsSpeed?: boolean;
+  supportsOscillate?: boolean;
+  presetModes?: string[];
+  safetyMode?: SafetyConfirmMode;
+  gaugeType?: SensorGaugeType;
+  gaugeMin?: number;
+  gaugeMax?: number;
+  thresholdDirection?: ThresholdDirection;
+  warnThreshold?: number;
+  critThreshold?: number;
+  highlightActiveAlert?: boolean;
 }
 
 export type TileType =
@@ -102,7 +129,12 @@ export type TileType =
   | 'dimmer'
   | 'cover'
   | 'sensor'
-  | 'action';
+  | 'action'
+  | 'page_nav'
+  | 'climate'
+  | 'fan'
+  | 'lock'
+  | 'media';
 
 export interface TileInstance {
   id: string;
@@ -180,6 +212,11 @@ const VALID_TILE_TYPES = new Set<TileType>([
   'cover',
   'sensor',
   'action',
+  'page_nav',
+  'climate',
+  'fan',
+  'lock',
+  'media',
 ]);
 
 export function generateId(prefix = 'proj'): string {
@@ -500,6 +537,16 @@ export function sanitizeHeaderConfig(raw: unknown): HeaderConfig | undefined {
   };
 }
 
+const VALID_HVAC_MODES = new Set([
+  'heat',
+  'cool',
+  'auto',
+  'heat_cool',
+  'dry',
+  'fan_only',
+  'off',
+]);
+
 function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
   if (!isPlainRecord(raw)) {
     return undefined;
@@ -545,6 +592,113 @@ function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
   }
   if (raw.timestampFormat === 'clock') {
     clean.timestampFormat = 'clock';
+  }
+  if (typeof raw.targetPageId === 'string' && raw.targetPageId.trim()) {
+    clean.targetPageId = raw.targetPageId.trim();
+  }
+  if (raw.pageNavDirection === 'next' || raw.pageNavDirection === 'previous') {
+    clean.pageNavDirection = raw.pageNavDirection;
+  }
+  if (
+    typeof raw.minTemp === 'number' &&
+    Number.isFinite(raw.minTemp) &&
+    raw.minTemp >= -50 &&
+    raw.minTemp <= 100
+  ) {
+    clean.minTemp = raw.minTemp;
+  }
+  if (
+    typeof raw.maxTemp === 'number' &&
+    Number.isFinite(raw.maxTemp) &&
+    raw.maxTemp >= -50 &&
+    raw.maxTemp <= 100
+  ) {
+    clean.maxTemp = raw.maxTemp;
+  }
+  if (
+    typeof raw.tempStep === 'number' &&
+    Number.isFinite(raw.tempStep) &&
+    raw.tempStep >= 0.1 &&
+    raw.tempStep <= 5
+  ) {
+    clean.tempStep = raw.tempStep;
+  }
+  if (Array.isArray(raw.hvacModes)) {
+    const cleanModes = Array.from(
+      new Set(
+        raw.hvacModes
+          .filter((mode): mode is string => typeof mode === 'string')
+          .map((mode) => mode.trim().toLowerCase())
+          .filter((mode) => VALID_HVAC_MODES.has(mode))
+      )
+    );
+    if (cleanModes.length > 0) {
+      clean.hvacModes = cleanModes;
+    }
+  }
+  if (typeof raw.supportsColorTemp === 'boolean') {
+    clean.supportsColorTemp = raw.supportsColorTemp;
+  }
+  if (typeof raw.supportsRgb === 'boolean') {
+    clean.supportsRgb = raw.supportsRgb;
+  }
+  if (
+    typeof raw.minKelvin === 'number' &&
+    Number.isInteger(raw.minKelvin) &&
+    raw.minKelvin >= 1000 &&
+    raw.minKelvin <= 12000
+  ) {
+    clean.minKelvin = raw.minKelvin;
+  }
+  if (
+    typeof raw.maxKelvin === 'number' &&
+    Number.isInteger(raw.maxKelvin) &&
+    raw.maxKelvin >= 1000 &&
+    raw.maxKelvin <= 12000
+  ) {
+    clean.maxKelvin = raw.maxKelvin;
+  }
+  if (typeof raw.supportsSpeed === 'boolean') {
+    clean.supportsSpeed = raw.supportsSpeed;
+  }
+  if (typeof raw.supportsOscillate === 'boolean') {
+    clean.supportsOscillate = raw.supportsOscillate;
+  }
+  if (Array.isArray(raw.presetModes)) {
+    const cleanPresets = Array.from(
+      new Set(
+        raw.presetModes
+          .filter((mode): mode is string => typeof mode === 'string' && mode.trim().length > 0)
+          .map((mode) => mode.trim())
+      )
+    ).slice(0, 8);
+    if (cleanPresets.length > 0) {
+      clean.presetModes = cleanPresets;
+    }
+  }
+  if (raw.safetyMode === 'none' || raw.safetyMode === 'hold' || raw.safetyMode === 'pin') {
+    clean.safetyMode = raw.safetyMode;
+  }
+  if (raw.gaugeType === 'bar' || raw.gaugeType === 'arc') {
+    clean.gaugeType = raw.gaugeType;
+  }
+  if (typeof raw.gaugeMin === 'number' && Number.isFinite(raw.gaugeMin)) {
+    clean.gaugeMin = raw.gaugeMin;
+  }
+  if (typeof raw.gaugeMax === 'number' && Number.isFinite(raw.gaugeMax)) {
+    clean.gaugeMax = raw.gaugeMax;
+  }
+  if (raw.thresholdDirection === 'above' || raw.thresholdDirection === 'below') {
+    clean.thresholdDirection = raw.thresholdDirection;
+  }
+  if (typeof raw.warnThreshold === 'number' && Number.isFinite(raw.warnThreshold)) {
+    clean.warnThreshold = raw.warnThreshold;
+  }
+  if (typeof raw.critThreshold === 'number' && Number.isFinite(raw.critThreshold)) {
+    clean.critThreshold = raw.critThreshold;
+  }
+  if (typeof raw.highlightActiveAlert === 'boolean') {
+    clean.highlightActiveAlert = raw.highlightActiveAlert;
   }
   return Object.keys(clean).length > 0 ? clean : undefined;
 }

@@ -2,9 +2,12 @@ import type { HaCatalogEntity } from '../data/mockEntities';
 import type {
   EntityTimestampField,
   TileInstance,
+  TileOptions,
   TileSlotContent,
   TimestampFormat,
 } from '../types/project';
+
+export type SensorThresholdLevel = 'normal' | 'warn' | 'crit';
 
 const STATELESS_ACTION_DOMAINS = new Set(['scene', 'button', 'input_button']);
 
@@ -234,4 +237,37 @@ export function formatEntityTimestamp(
     return `${Math.floor(diffSec / 3600)}h ago`;
   }
   return `${Math.floor(diffSec / 86400)}d ago`;
+}
+
+/**
+ * Evaluates a numeric sensor reading against optional warning and critical thresholds.
+ */
+export function evaluateSensorThreshold(
+  numericValue: number | null,
+  options?: Pick<TileOptions, 'thresholdDirection' | 'warnThreshold' | 'critThreshold'>
+): SensorThresholdLevel {
+  if (numericValue === null || !Number.isFinite(numericValue)) {
+    return 'normal';
+  }
+  const direction = options?.thresholdDirection ?? 'above';
+  const warn = options?.warnThreshold;
+  const crit = options?.critThreshold;
+
+  if (direction === 'below') {
+    if (typeof crit === 'number' && Number.isFinite(crit) && numericValue <= crit) {
+      return 'crit';
+    }
+    if (typeof warn === 'number' && Number.isFinite(warn) && numericValue <= warn) {
+      return 'warn';
+    }
+    return 'normal';
+  }
+
+  if (typeof crit === 'number' && Number.isFinite(crit) && numericValue >= crit) {
+    return 'crit';
+  }
+  if (typeof warn === 'number' && Number.isFinite(warn) && numericValue >= warn) {
+    return 'warn';
+  }
+  return 'normal';
 }

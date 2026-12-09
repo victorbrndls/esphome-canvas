@@ -2,6 +2,10 @@ import {
   mdiAccountLock,
   mdiAlarmLight,
   mdiAlertCircleOutline,
+  mdiArrowLeft,
+  mdiArrowRight,
+  mdiAutorenew,
+  mdiBackspaceOutline,
   mdiBattery,
   mdiBattery60,
   mdiBatteryAlertVariantOutline,
@@ -14,6 +18,8 @@ import {
   mdiCalendarBlankOutline,
   mdiCash,
   mdiCeilingLight,
+  mdiChevronLeft,
+  mdiChevronRight,
   mdiCircleOutline,
   mdiClockOutline,
   mdiClose,
@@ -24,9 +30,12 @@ import {
   mdiDatabaseOutline,
   mdiDoorOpen,
   mdiFan,
+  mdiFanOff,
+  mdiFire,
   mdiFlashOutline,
   mdiFloorLamp,
   mdiGarageVariant,
+  mdiGauge,
   mdiGestureTapButton,
   mdiHome,
   mdiHomeOutline,
@@ -37,10 +46,19 @@ import {
   mdiLedStripVariant,
   mdiLightbulb,
   mdiLightbulbOutline,
+  mdiLock,
+  mdiLockOpenVariantOutline,
   mdiMemory,
+  mdiMinus,
+  mdiMoleculeCo2,
   mdiMotionSensor,
+  mdiMusicNote,
   mdiPaletteOutline,
+  mdiPause,
+  mdiPlay,
   mdiPlayCircleOutline,
+  mdiPlus,
+  mdiPower,
   mdiPowerPlugOutline,
   mdiPowerSleep,
   mdiRadiator,
@@ -52,13 +70,22 @@ import {
   mdiShieldHome,
   mdiShieldHomeOutline,
   mdiSineWave,
+  mdiSkipNext,
+  mdiSkipPrevious,
   mdiSleep,
+  mdiSnowflake,
   mdiSpeaker,
+  mdiSwapHorizontal,
   mdiTelevision,
   mdiTemperatureCelsius,
   mdiThermometer,
+  mdiThermostat,
   mdiToggleSwitchOutline,
+  mdiTuneVariant,
   mdiVibrate,
+  mdiViewGridOutline,
+  mdiVolumeHigh,
+  mdiVolumeOff,
   mdiWaterPercent,
   mdiWeatherNight,
   mdiWhiteBalanceSunny,
@@ -153,6 +180,33 @@ export const CURATED_MDI_ICONS: MdiIconEntry[] = [
   { id: 'mdi:bell-outline', label: 'Alert', path: mdiBellOutline, codepoint: 0xf009c },
   { id: 'mdi:alert-circle-outline', label: 'Unavailable', path: mdiAlertCircleOutline, codepoint: 0xf05d6 },
   { id: 'mdi:close', label: 'Close', path: mdiClose, codepoint: 0xf0156 },
+  { id: 'mdi:chevron-left', label: 'Chevron Left', path: mdiChevronLeft, codepoint: 0xf0141 },
+  { id: 'mdi:chevron-right', label: 'Chevron Right', path: mdiChevronRight, codepoint: 0xf0142 },
+  { id: 'mdi:arrow-left', label: 'Arrow Left', path: mdiArrowLeft, codepoint: 0xf004d },
+  { id: 'mdi:arrow-right', label: 'Arrow Right', path: mdiArrowRight, codepoint: 0xf0054 },
+  { id: 'mdi:view-grid-outline', label: 'Page Grid', path: mdiViewGridOutline, codepoint: 0xf11d9 },
+  { id: 'mdi:thermostat', label: 'Thermostat', path: mdiThermostat, codepoint: 0xf0393 },
+  { id: 'mdi:fire', label: 'Heat', path: mdiFire, codepoint: 0xf0238 },
+  { id: 'mdi:snowflake', label: 'Cool', path: mdiSnowflake, codepoint: 0xf0717 },
+  { id: 'mdi:autorenew', label: 'Auto Cycle', path: mdiAutorenew, codepoint: 0xf006a },
+  { id: 'mdi:power', label: 'Power', path: mdiPower, codepoint: 0xf0425 },
+  { id: 'mdi:plus', label: 'Plus', path: mdiPlus, codepoint: 0xf0415 },
+  { id: 'mdi:minus', label: 'Minus', path: mdiMinus, codepoint: 0xf0374 },
+  { id: 'mdi:tune-variant', label: 'Tune / Controls', path: mdiTuneVariant, codepoint: 0xf1542 },
+  { id: 'mdi:fan-off', label: 'Fan Off', path: mdiFanOff, codepoint: 0xf081d },
+  { id: 'mdi:swap-horizontal', label: 'Oscillate', path: mdiSwapHorizontal, codepoint: 0xf04e1 },
+  { id: 'mdi:lock', label: 'Locked', path: mdiLock, codepoint: 0xf033e },
+  { id: 'mdi:lock-open-variant-outline', label: 'Unlocked', path: mdiLockOpenVariantOutline, codepoint: 0xf0fc7 },
+  { id: 'mdi:backspace-outline', label: 'Backspace', path: mdiBackspaceOutline, codepoint: 0xf0b5c },
+  { id: 'mdi:play', label: 'Play', path: mdiPlay, codepoint: 0xf040a },
+  { id: 'mdi:pause', label: 'Pause', path: mdiPause, codepoint: 0xf03e4 },
+  { id: 'mdi:skip-previous', label: 'Previous Track', path: mdiSkipPrevious, codepoint: 0xf04ae },
+  { id: 'mdi:skip-next', label: 'Next Track', path: mdiSkipNext, codepoint: 0xf04ad },
+  { id: 'mdi:volume-high', label: 'Volume', path: mdiVolumeHigh, codepoint: 0xf057e },
+  { id: 'mdi:volume-off', label: 'Muted', path: mdiVolumeOff, codepoint: 0xf0581 },
+  { id: 'mdi:music-note', label: 'Music', path: mdiMusicNote, codepoint: 0xf0387 },
+  { id: 'mdi:molecule-co2', label: 'CO2', path: mdiMoleculeCo2, codepoint: 0xf07e4 },
+  { id: 'mdi:gauge', label: 'Gauge', path: mdiGauge, codepoint: 0xf029a },
   { id: 'mdi:circle-outline', label: 'Default', path: mdiCircleOutline, codepoint: 0xf0766 },
 ];
 
@@ -198,6 +252,13 @@ const MDI_ICON_ALIASES: Record<string, string> = {
   'mdi:calendar': 'mdi:calendar-blank-outline',
   'mdi:calendar-outline': 'mdi:calendar-blank-outline',
   'mdi:human-greeting-proximity': 'mdi:motion-sensor',
+  'mdi:lock-open': 'mdi:lock-open-variant-outline',
+  'mdi:lock-open-outline': 'mdi:lock-open-variant-outline',
+  'mdi:lock-outline': 'mdi:lock',
+  'mdi:air-conditioner': 'mdi:snowflake',
+  'mdi:heat-wave': 'mdi:fire',
+  'mdi:cast': 'mdi:speaker',
+  'mdi:cast-audio': 'mdi:speaker',
 };
 
 /**
@@ -265,8 +326,46 @@ export function collectProjectMdiGlyphs(tiles: TileInstance[]): MdiIconEntry[] {
 
   for (const tile of tiles) {
     addEntry(resolveMdiEntry(tile.icon));
-    if (tile.type === 'dimmer' && tile.colSpan === 1 && tile.rowSpan === 1) {
+    if (
+      tile.type === 'dimmer' &&
+      ((tile.colSpan === 1 && tile.rowSpan === 1) ||
+        tile.options?.supportsColorTemp ||
+        tile.options?.supportsRgb)
+    ) {
       addEntry(resolveMdiEntry('mdi:close'));
+    }
+    if (tile.type === 'climate') {
+      addEntry(resolveMdiEntry('mdi:close'));
+      addEntry(resolveMdiEntry('mdi:plus'));
+      addEntry(resolveMdiEntry('mdi:minus'));
+      addEntry(resolveMdiEntry('mdi:fire'));
+      addEntry(resolveMdiEntry('mdi:snowflake'));
+      addEntry(resolveMdiEntry('mdi:autorenew'));
+      addEntry(resolveMdiEntry('mdi:power'));
+    }
+    if (tile.type === 'fan') {
+      addEntry(resolveMdiEntry('mdi:swap-horizontal'));
+    }
+    if (tile.type === 'lock') {
+      addEntry(resolveMdiEntry('mdi:lock'));
+      addEntry(resolveMdiEntry('mdi:lock-open-variant-outline'));
+    }
+    if (tile.options?.safetyMode === 'pin') {
+      addEntry(resolveMdiEntry('mdi:lock'));
+      addEntry(resolveMdiEntry('mdi:close'));
+      addEntry(resolveMdiEntry('mdi:backspace-outline'));
+    }
+    if (tile.type === 'media') {
+      addEntry(resolveMdiEntry('mdi:play'));
+      addEntry(resolveMdiEntry('mdi:pause'));
+      addEntry(resolveMdiEntry('mdi:skip-previous'));
+      addEntry(resolveMdiEntry('mdi:skip-next'));
+      addEntry(resolveMdiEntry('mdi:volume-high'));
+      addEntry(resolveMdiEntry('mdi:volume-off'));
+    }
+    if (tile.type === 'page_nav') {
+      addEntry(resolveMdiEntry('mdi:chevron-left'));
+      addEntry(resolveMdiEntry('mdi:chevron-right'));
     }
   }
 

@@ -20,6 +20,7 @@ import {
   mdiPencilOutline,
   mdiPlus,
   mdiRefresh,
+  mdiViewGridOutline,
 } from '@mdi/js';
 import { resolveMdiPath } from '../../data/mdiIcons';
 import {
@@ -37,7 +38,7 @@ import { HaConnectionErrorCard } from '../HaConnectionErrorCard';
 import { HaConnectionModal } from '../HaConnectionModal';
 import { HaConnectionMethod } from '../HaConnectionPicker';
 import { MdiIcon } from '../MdiIcon';
-import { CanvasDragItem, DRAG_MIME_TYPE } from './dragTypes';
+import { CanvasDragItem, CatalogWidgetType, DRAG_MIME_TYPE } from './dragTypes';
 
 export const LEFT_SIDEBAR_WIDTH_STORAGE_KEY = 'esphome-canvas:left-sidebar-width:v1';
 export const DEFAULT_LEFT_SIDEBAR_WIDTH = 320;
@@ -66,6 +67,7 @@ interface CatalogSidebarProps {
   onStartDrag: (item: CanvasDragItem) => void;
   onEndDrag: () => void;
   onQuickAddEntity: (entity: HaCatalogEntity) => void;
+  onQuickAddWidget?: (widgetType: CatalogWidgetType) => void;
 }
 
 type DomainFilter = 'all' | HaEntityDomain;
@@ -113,6 +115,7 @@ export function CatalogSidebar({
   onStartDrag,
   onEndDrag,
   onQuickAddEntity,
+  onQuickAddWidget,
 }: CatalogSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoom, setSelectedRoom] = useState<string>('all');
@@ -619,6 +622,48 @@ export function CatalogSidebar({
           )}
         </div>
 
+        {/* Panel Widgets Strip */}
+        {onQuickAddWidget && (
+          <div className="mt-3">
+            <div
+              draggable
+              onDragStart={(event) =>
+                handleDragStart(event, { kind: 'catalog-widget', widgetType: 'page_nav' })
+              }
+              onDragEnd={onEndDrag}
+              className="group flex cursor-grab select-none items-center justify-between gap-2 rounded-[16px] border border-white/[0.08] bg-[#181b22] px-3 py-2 transition hover:border-white/[0.18] hover:bg-[#1e222b] active:cursor-grabbing"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0e1015] text-[#f2f3f5]/80">
+                  <MdiIcon path={mdiViewGridOutline} size={15} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-xs font-medium text-[#f2f3f5]">
+                      Page Navigation
+                    </span>
+                    <span className="stitch-mono shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-1.5 py-0 text-[9px] uppercase tracking-[0.08em] text-[#f2f3f5]/72">
+                      Widget
+                    </span>
+                  </div>
+                  <div className="truncate text-[10px] text-[#f2f3f5]/52">
+                    Switch panel pages on tap
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onQuickAddWidget('page_nav')}
+                title="Add Page Navigation tile"
+                aria-label="Add Page Navigation tile"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-[#0e1015] text-[#f2f3f5]/70 transition hover:border-[#f2f3f5] hover:bg-[#f2f3f5] hover:text-[#07060c]"
+              >
+                <MdiIcon path={mdiPlus} size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Search */}
         <div className="relative mt-3">
           <MdiIcon
@@ -736,7 +781,7 @@ export function CatalogSidebar({
               </p>
               <p className="mt-1 text-[11px] text-[#f2f3f5]/50">
                 {hasCustomCatalog && haCatalog.entities.length === 0
-                  ? 'Supports light, switch, input_boolean, cover, sensor, binary_sensor, button, automation, scene, and script.'
+                  ? 'Supports light, switch, input_boolean, cover, climate, fan, lock, media_player, sensor, binary_sensor, button, automation, scene, and script.'
                   : hideDiagnostic && diagnosticCount > 0
                     ? 'Try another search, clear filters, or show hidden entities.'
                     : 'Try another search or clear filters.'}
