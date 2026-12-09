@@ -39,6 +39,53 @@ export type TileSlotContent =
 
 export type TimestampFormat = 'relative' | 'clock';
 
+export const MAX_HEADER_ITEMS = 4 as const;
+
+export type HeaderTitleMode = 'project' | 'page' | 'custom' | 'none';
+export type HeaderApiStatusMode = 'dot' | 'warn_offline' | 'none';
+export type HeaderClockFormat = '24h' | '12h';
+export type HeaderDateFormat = 'weekday_short' | 'month_day' | 'numeric';
+export type HeaderWifiDisplay = 'icon' | 'percent' | 'dbm';
+export type HeaderWifiVisibility = 'always' | 'weak';
+export type HeaderEntityDisplay =
+  | 'icon_value'
+  | 'value'
+  | 'icon'
+  | 'icon_timestamp'
+  | 'timestamp';
+export type HeaderEntityTapAction = 'none' | 'toggle' | 'trigger';
+
+export type HeaderItem =
+  | { id: string; type: 'clock'; format?: HeaderClockFormat }
+  | { id: string; type: 'date'; format?: HeaderDateFormat; showIcon?: boolean }
+  | {
+      id: string;
+      type: 'wifi';
+      display?: HeaderWifiDisplay;
+      visibility?: HeaderWifiVisibility;
+    }
+  | { id: string; type: 'sleep'; icon?: string }
+  | {
+      id: string;
+      type: 'entity';
+      entityId?: string;
+      icon?: string;
+      unit?: string;
+      deviceClass?: string;
+      decimals?: number;
+      display?: HeaderEntityDisplay;
+      timestampField?: EntityTimestampField;
+      timestampFormat?: TimestampFormat;
+      tapAction?: HeaderEntityTapAction;
+    };
+
+export interface HeaderConfig {
+  titleMode?: HeaderTitleMode;
+  customTitle?: string;
+  apiStatusMode?: HeaderApiStatusMode;
+  items: HeaderItem[];
+}
+
 export interface TileOptions {
   supportsPosition?: boolean;
   unit?: string;
@@ -87,6 +134,7 @@ export interface CanvasProject {
     rows: number;
   };
   showHeader: boolean;
+  header?: HeaderConfig;
   theme: ThemeMode;
   sleepTimeoutSeconds: number;
   apiEncryptionMode: ApiEncryptionMode;
@@ -109,6 +157,7 @@ export interface CreateNewProjectParams {
   cols?: number;
   rows?: number;
   showHeader?: boolean;
+  header?: HeaderConfig;
   theme?: ThemeMode;
   sleepTimeoutSeconds?: number;
   apiEncryptionMode?: ApiEncryptionMode;
@@ -252,6 +301,7 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
   const wifiPowerSaveMode = sanitizeWifiPowerSaveMode(params.wifiPowerSaveMode);
   const wifiIpMode = sanitizeWifiIpMode(params.wifiIpMode);
   const wifiManualIp = resolvePersistedManualIp(wifiIpMode, params.wifiManualIp);
+  const cleanHeader = params.header !== undefined ? sanitizeHeaderConfig(params.header) : undefined;
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -264,6 +314,7 @@ export function createNewProject(params: CreateNewProjectParams): CanvasProject 
       rows: clampGridCount(params.rows ?? 4, 4),
     },
     showHeader: params.showHeader ?? true,
+    ...(cleanHeader ? { header: cleanHeader } : {}),
     theme: params.theme === 'light' ? 'light' : 'dark',
     sleepTimeoutSeconds: clampSleepTimeout(params.sleepTimeoutSeconds ?? 120, 120),
     apiEncryptionMode,
@@ -294,6 +345,160 @@ const VALID_TILE_SLOT_CONTENTS = new Set<TileSlotContent>([
   'last_reported',
   'none',
 ]);
+
+const VALID_HEADER_ENTITY_DISPLAYS = new Set<HeaderEntityDisplay>([
+  'icon_value',
+  'value',
+  'icon',
+  'icon_timestamp',
+  'timestamp',
+]);
+
+const VALID_HEADER_TIMESTAMP_FIELDS = new Set<EntityTimestampField>([
+  'last_changed',
+  'last_updated',
+  'last_reported',
+]);
+
+function sanitizeHeaderItem(raw: unknown, index: number): HeaderItem | null {
+  if (!isPlainRecord(raw) || typeof raw.type !== 'string') {
+    return null;
+  }
+  const id =
+    typeof raw.id === 'string' && raw.id.trim()
+      ? raw.id.trim()
+      : `hdr-${raw.type}-${index + 1}`;
+
+  switch (raw.type) {
+    case 'clock':
+      return {
+        id,
+        type: 'clock',
+        ...(raw.format === '12h' ? { format: '12h' as const } : {}),
+      };
+    case 'date': {
+      const format: HeaderDateFormat | undefined =
+        raw.format === 'month_day' || raw.format === 'numeric' ? raw.format : undefined;
+      return {
+        id,
+        type: 'date',
+        ...(format ? { format } : {}),
+        ...(raw.showIcon === true ? { showIcon: true } : {}),
+      };
+    }
+    case 'wifi': {
+      const display: HeaderWifiDisplay | undefined =
+        raw.display === 'percent' || raw.display === 'dbm' ? raw.display : undefined;
+      return {
+        id,
+        type: 'wifi',
+        ...(display ? { display } : {}),
+        ...(raw.visibility === 'weak' ? { visibility: 'weak' as const } : {}),
+      };
+    }
+    case 'sleep':
+      return {
+        id,
+        type: 'sleep',
+        ...(typeof raw.icon === 'string' && raw.icon.trim() ? { icon: raw.icon.trim() } : {}),
+      };
+    case 'entity': {
+      const display: HeaderEntityDisplay | undefined =
+        typeof raw.display === 'string' &&
+        VALID_HEADER_ENTITY_DISPLAYS.has(raw.display as HeaderEntityDisplay) &&
+        raw.display !== 'icon_value'
+          ? (raw.display as HeaderEntityDisplay)
+          : undefined;
+      const timestampField: EntityTimestampField | undefined =
+        typeof raw.timestampField === 'string' &&
+        VALID_HEADER_TIMESTAMP_FIELDS.has(raw.timestampField as EntityTimestampField) &&
+        raw.timestampField !== 'last_changed'
+          ? (raw.timestampField as EntityTimestampField)
+          : undefined;
+      const tapAction: HeaderEntityTapAction | undefined =
+        raw.tapAction === 'toggle' || raw.tapAction === 'trigger' ? raw.tapAction : undefined;
+      const decimals =
+        typeof raw.decimals === 'number' &&
+        Number.isInteger(raw.decimals) &&
+        raw.decimals >= 0 &&
+        raw.decimals <= 4
+          ? raw.decimals
+          : undefined;
+
+      return {
+        id,
+        type: 'entity',
+        ...(typeof raw.entityId === 'string' && raw.entityId.trim()
+          ? { entityId: raw.entityId.trim() }
+          : {}),
+        ...(typeof raw.icon === 'string' && raw.icon.trim() ? { icon: raw.icon.trim() } : {}),
+        ...(typeof raw.unit === 'string' && raw.unit.trim() ? { unit: raw.unit.trim() } : {}),
+        ...(typeof raw.deviceClass === 'string' && raw.deviceClass.trim()
+          ? { deviceClass: raw.deviceClass.trim().toLowerCase() }
+          : {}),
+        ...(decimals !== undefined ? { decimals } : {}),
+        ...(display ? { display } : {}),
+        ...(timestampField ? { timestampField } : {}),
+        ...(raw.timestampFormat === 'clock' ? { timestampFormat: 'clock' as const } : {}),
+        ...(tapAction ? { tapAction } : {}),
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+export function sanitizeHeaderConfig(raw: unknown): HeaderConfig | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+
+  const titleMode: HeaderTitleMode | undefined =
+    raw.titleMode === 'page' || raw.titleMode === 'custom' || raw.titleMode === 'none'
+      ? raw.titleMode
+      : undefined;
+  const customTitle =
+    typeof raw.customTitle === 'string' && raw.customTitle.trim()
+      ? raw.customTitle.trim()
+      : undefined;
+  const apiStatusMode: HeaderApiStatusMode | undefined =
+    raw.apiStatusMode === 'warn_offline' || raw.apiStatusMode === 'none'
+      ? raw.apiStatusMode
+      : undefined;
+
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+  const items: HeaderItem[] = [];
+  const seenSingletons = new Set<string>();
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < rawItems.length && items.length < MAX_HEADER_ITEMS; i += 1) {
+    const cleanItem = sanitizeHeaderItem(rawItems[i], i);
+    if (!cleanItem) {
+      continue;
+    }
+    if (cleanItem.type !== 'entity') {
+      if (seenSingletons.has(cleanItem.type)) {
+        continue;
+      }
+      seenSingletons.add(cleanItem.type);
+    }
+    let uniqueId = cleanItem.id;
+    let suffix = 2;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${cleanItem.id}-${suffix}`;
+      suffix += 1;
+    }
+    seenIds.add(uniqueId);
+    items.push(uniqueId === cleanItem.id ? cleanItem : { ...cleanItem, id: uniqueId });
+  }
+
+  return {
+    ...(titleMode ? { titleMode } : {}),
+    ...(customTitle && titleMode === 'custom' ? { customTitle } : {}),
+    ...(apiStatusMode ? { apiStatusMode } : {}),
+    items,
+  };
+}
 
 function sanitizeTileOptions(raw: unknown): TileOptions | undefined {
   if (!isPlainRecord(raw)) {
@@ -524,6 +729,7 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
   const wifiPowerSaveMode = sanitizeWifiPowerSaveMode(raw.wifiPowerSaveMode);
   const wifiIpMode = sanitizeWifiIpMode(raw.wifiIpMode);
   const wifiManualIp = resolvePersistedManualIp(wifiIpMode, raw.wifiManualIp);
+  const cleanHeader = raw.header !== undefined ? sanitizeHeaderConfig(raw.header) : undefined;
 
   const project: CanvasProject = {
     schemaVersion: SCHEMA_VERSION,
@@ -533,6 +739,7 @@ export function validateProjectData(raw: unknown): ValidationResult<CanvasProjec
     boardId: raw.boardId.trim(),
     grid: { cols, rows },
     showHeader: raw.showHeader,
+    ...(cleanHeader ? { header: cleanHeader } : {}),
     theme: resolvedTheme,
     sleepTimeoutSeconds: raw.sleepTimeoutSeconds,
     apiEncryptionMode,

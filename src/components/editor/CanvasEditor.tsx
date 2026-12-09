@@ -12,9 +12,14 @@ import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
 import { downloadProjectAsJson } from '../../storage/projectStorage';
 import { HaCatalogState } from '../../hooks/useHaCatalog';
 import { CanvasMode } from '../../hooks/usePanelSimulation';
-import { CanvasProject, TileInstance } from '../../types/project';
+import { CanvasProject, MAX_HEADER_ITEMS, TileInstance } from '../../types/project';
 import { downloadFirmwareZip, downloadPanelYaml } from '../../utils/firmwareExport';
 import { canPlaceTile } from '../../utils/gridLayout';
+import {
+  createHeaderEntityItem,
+  insertHeaderItemSmart,
+  resolveHeaderConfig,
+} from '../../utils/headerHelpers';
 import {
   materializeTileAtCell,
   materializeTileAutoSlot,
@@ -35,10 +40,27 @@ interface CanvasEditorProps {
 
 export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: CanvasEditorProps) {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
+  const [isHeaderSelected, setIsHeaderSelected] = useState(false);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('edit');
   const [activeDrag, setActiveDrag] = useState<CanvasDragItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isExportingZip, setIsExportingZip] = useState(false);
+
+  const selectTile = (tileId: string | null) => {
+    setSelectedTileId(tileId);
+    setIsHeaderSelected(false);
+  };
+
+  const selectHeader = () => {
+    setSelectedTileId(null);
+    setIsHeaderSelected(true);
+  };
+
+  useEffect(() => {
+    if (!project.showHeader && isHeaderSelected) {
+      setIsHeaderSelected(false);
+    }
+  }, [project.showHeader, isHeaderSelected]);
 
   const handleModeChange = (nextMode: CanvasMode) => {
     if (nextMode === 'simulate') {
@@ -71,7 +93,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
   const handleDeleteTile = (tileId: string) => {
     updatePageTiles((prev) => prev.filter((tile) => tile.id !== tileId));
     if (selectedTileId === tileId) {
-      setSelectedTileId(null);
+      selectTile(null);
     }
   };
 
@@ -111,7 +133,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
       return;
     }
     updatePageTiles((prev) => [...prev, created]);
-    setSelectedTileId(created.id);
+    selectTile(created.id);
   };
 
   const handleDropCatalogItem = (
@@ -138,7 +160,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     }
 
     updatePageTiles((prev) => [...prev, created]);
-    setSelectedTileId(created.id);
+    selectTile(created.id);
   };
 
   const handleMoveTile = (tileId: string, col: number, row: number) => {
@@ -162,7 +184,7 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
     updatePageTiles((prev) =>
       prev.map((tile) => (tile.id === tileId ? { ...tile, col, row } : tile))
     );
-    setSelectedTileId(tileId);
+    selectTile(tileId);
   };
 
   const handleUpdateTile = (
@@ -176,6 +198,29 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
 
   const handleUpdateProject = (updater: (prev: CanvasProject) => CanvasProject) => {
     onProjectChange(updater(project));
+  };
+
+  const handleDropCatalogEntityOnHeader = (entityId: string) => {
+    const entity = haCatalog.entitiesById.get(entityId) ?? findMockEntity(entityId);
+    if (!entity) {
+      return;
+    }
+    const currentHeader = resolveHeaderConfig(project);
+    if (currentHeader.items.length >= MAX_HEADER_ITEMS) {
+      showTransientNotice('Top header fits up to 4 items. Remove an item first.');
+      selectHeader();
+      return;
+    }
+    const newItem = createHeaderEntityItem(entity);
+    const nextItems = insertHeaderItemSmart(currentHeader.items, newItem);
+    onProjectChange({
+      ...project,
+      header: {
+        ...currentHeader,
+        items: nextItems,
+      },
+    });
+    selectHeader();
   };
 
   const handleExportZip = async () => {
@@ -283,16 +328,19 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           tiles={tiles}
           entitiesById={haCatalog.entitiesById}
           selectedTileId={selectedTileId}
+          isHeaderSelected={isHeaderSelected}
           theme={project.theme}
           mode={canvasMode}
           isLiveStreamActive={haCatalog.mode === 'live' && haCatalog.status === 'connected'}
           activeDrag={activeDrag}
           onModeChange={handleModeChange}
           onThemeChange={(theme) => handleUpdateProject((prev) => ({ ...prev, theme }))}
-          onSelectTile={setSelectedTileId}
+          onSelectTile={selectTile}
+          onSelectHeader={selectHeader}
           onStartDragTile={setActiveDrag}
           onEndDrag={() => setActiveDrag(null)}
           onDropCatalogItem={handleDropCatalogItem}
+          onDropCatalogEntityOnHeader={handleDropCatalogEntityOnHeader}
           onMoveTile={handleMoveTile}
         />
 
@@ -301,7 +349,15 @@ export function CanvasEditor({ project, haCatalog, onProjectChange, onBack }: Ca
           tiles={tiles}
           catalogEntities={haCatalog.entities}
           selectedTile={selectedTile}
-          onSelectTile={setSelectedTileId}
+          isHeaderSelected={isHeaderSelected}
+          onSelectTile={selectTile}
+          onSelectHeader={(selected) => {
+            if (selected) {
+              selectHeader();
+            } else {
+              setIsHeaderSelected(false);
+            }
+          }}
           onUpdateTile={handleUpdateTile}
           onDeleteTile={handleDeleteTile}
           onUpdateProject={handleUpdateProject}

@@ -744,4 +744,130 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     expect(incompleteYaml).toContain('power_save_mode: none');
     expect(incompleteYaml).not.toContain('manual_ip:');
   });
+
+  it('emits FLEX header with pinned entity chips, deduplicated shared entities, single merged sensor block, Wi-Fi, 12h/date, and sleep tap-to-wake', () => {
+    const project = createNewProject({
+      name: 'Living Room',
+      deviceName: 'living-room-panel',
+      sleepTimeoutSeconds: 0,
+      header: {
+        titleMode: 'custom',
+        customTitle: 'Lounge',
+        apiStatusMode: 'warn_offline',
+        items: [
+          {
+            id: 'hdr-fan',
+            type: 'entity',
+            entityId: 'switch.patio_fan',
+            icon: 'mdi:fan',
+            display: 'icon_value',
+            tapAction: 'toggle',
+          },
+          {
+            id: 'hdr-scene',
+            type: 'entity',
+            entityId: 'scene.movie_night',
+            icon: 'mdi:television',
+            display: 'icon',
+            tapAction: 'trigger',
+          },
+          {
+            id: 'hdr-wifi',
+            type: 'wifi',
+            display: 'percent',
+            visibility: 'weak',
+          },
+          {
+            id: 'hdr-sleep',
+            type: 'sleep',
+            icon: 'mdi:power-sleep',
+          },
+        ],
+      },
+    });
+
+    project.pages[0].tiles = [
+      {
+        id: 'tile-fan',
+        type: 'toggle',
+        entityId: 'switch.patio_fan',
+        label: 'Patio Fan',
+        icon: 'mdi:fan',
+        col: 0,
+        row: 0,
+        colSpan: 1,
+        rowSpan: 1,
+      },
+      {
+        id: 'tile-lamp',
+        type: 'dimmer',
+        entityId: 'light.living_room_lamp',
+        label: 'Floor Lamp',
+        icon: 'mdi:floor-lamp',
+        col: 1,
+        row: 0,
+        colSpan: 2,
+        rowSpan: 1,
+      },
+    ];
+
+    const yaml = generatePanelYaml(project);
+    assertValidYamlStructure(yaml);
+
+    // FLEX header row + custom title + warn_offline API indicator
+    expect(yaml).toContain('type: FLEX');
+    expect(yaml).toContain('flex_flow: ROW');
+    expect(yaml).toContain('text: "Lounge"');
+    expect(yaml).toContain('on_client_connected:\n    - lvgl.widget.hide: header_api_warn');
+    expect(yaml).toContain('on_client_disconnected:\n    - lvgl.widget.show: header_api_warn');
+    expect(yaml).not.toContain('id: header_status_dot');
+
+    // Interactive toggle + trigger header chips
+    expect(yaml).toContain('action: homeassistant.toggle');
+    expect(yaml).toContain('action: scene.turn_on');
+
+    // switch.patio_fan appears in both header and grid, but subscribes only once in text_sensor
+    const fanSubMatches = yaml.match(/id: ha_state_switch_patio_fan\b/g) ?? [];
+    expect(fanSubMatches).toHaveLength(1);
+    expect(yaml).toContain('id: hdr_chip_hdr_fan');
+    expect(yaml).toContain('id: tile_tile_fan');
+
+    // Single merged sensor: block containing both wifi_signal and dimmer brightness attribute
+    const sensorHeaderMatches = yaml.match(/^sensor:$/gm) ?? [];
+    expect(sensorHeaderMatches).toHaveLength(1);
+    expect(yaml).toContain('platform: wifi_signal');
+    expect(yaml).toContain('id: panel_wifi_signal');
+    expect(yaml).toContain('attribute: brightness');
+    expect(yaml).toContain('on_connect:\n    - component.update: panel_wifi_signal');
+    expect(yaml).toContain('lvgl.widget.show: header_wifi_box');
+    expect(yaml).toContain('lvgl.widget.hide: header_wifi_box');
+
+    // Sleep button enables touch tap-to-wake even when sleepTimeoutSeconds is 0, and ha_time is omitted when no time/timestamp items exist
+    expect(yaml).toContain('- light.turn_off: display_backlight');
+    expect(yaml).toContain('- lvgl.pause:');
+    expect(yaml).toContain('on_release:\n      - if:\n          condition:\n            lvgl.is_paused:');
+    expect(yaml).not.toContain('id: ha_time');
+
+    // Verify 12h clock + date strftime and wifi_signal with zero HA entities
+    const timeProject = createNewProject({
+      name: 'Clock Panel',
+      deviceName: 'clock-panel',
+      header: {
+        apiStatusMode: 'none',
+        items: [
+          { id: 'hdr-wifi', type: 'wifi', display: 'dbm' },
+          { id: 'hdr-date', type: 'date', format: 'numeric', showIcon: true },
+          { id: 'hdr-clock', type: 'clock', format: '12h' },
+        ],
+      },
+    });
+    const timeYaml = generatePanelYaml(timeProject);
+    assertValidYamlStructure(timeYaml);
+    expect(timeYaml).toContain('id: ha_time');
+    expect(timeYaml).toContain('now.strftime("%I:%M %p")');
+    expect(timeYaml).toContain('now.strftime("%d/%m")');
+    expect(timeYaml).toContain('platform: wifi_signal');
+    expect(timeYaml).not.toContain('on_client_connected:');
+    expect(timeYaml).not.toContain('text_sensor:');
+  });
 });

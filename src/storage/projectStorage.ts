@@ -121,6 +121,14 @@ export function duplicateProject(id: string): CanvasProject | null {
     id: generateId('proj'),
     name: `${target.name} (Copy)`,
     apiEncryptionKey: generateApiEncryptionKey(),
+    ...(target.header
+      ? {
+          header: {
+            ...target.header,
+            items: target.header.items.map((item) => ({ ...item })),
+          },
+        }
+      : {}),
     ...(duplicatedManualIp ? { wifiManualIp: duplicatedManualIp } : {}),
     pages: target.pages.map((page) => ({
       ...page,

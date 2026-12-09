@@ -669,4 +669,84 @@ describe('CanvasStage Edit / Simulate interactive parity', () => {
     expect(sensorEl.textContent).toContain('25.8');
     expect(compactDimmer.textContent).toContain('OFF');
   });
+
+  it('supports interactive header entity chips synced with grid tiles, weak Wi-Fi conditional visibility, and quick sleep tap-to-wake', async () => {
+    const { project, entitiesById } = buildTestStageData();
+    project.header = {
+      titleMode: 'project',
+      apiStatusMode: 'warn_offline',
+      items: [
+        {
+          id: 'hdr-ceiling',
+          type: 'entity',
+          entityId: 'light.living_room_ceiling',
+          icon: 'mdi:ceiling-light',
+          display: 'icon_value',
+          tapAction: 'toggle',
+        },
+        {
+          id: 'hdr-wifi',
+          type: 'wifi',
+          display: 'percent',
+          visibility: 'weak',
+        },
+        {
+          id: 'hdr-sleep',
+          type: 'sleep',
+          icon: 'mdi:power-sleep',
+        },
+      ],
+    };
+
+    await act(async () => {
+      root.render(<StatefulStage project={project} entitiesById={entitiesById} initialTheme="dark" />);
+    });
+
+    // In Edit mode, conditional items render as ghost previews so they can be inspected
+    expect(container.querySelector('[data-testid="header-api-warning"]')).not.toBeNull();
+    expect(container.querySelector('[data-header-item-type="wifi"]')).not.toBeNull();
+
+    await act(async () => {
+      findButton(container, 'Simulate').click();
+    });
+
+    // In Simulate mode when online & strong Wi-Fi, conditional items stay hidden
+    expect(container.querySelector('[data-testid="header-api-warning"]')).toBeNull();
+    expect(container.querySelector('[data-header-item-type="wifi"]')).toBeNull();
+
+    // Tapping interactive header chip toggles both the header chip and the grid tile sharing light.living_room_ceiling
+    const hdrChip = container.querySelector<HTMLButtonElement>('[data-header-item-id="hdr-ceiling"]')!;
+    const gridTile = getTileEl(container, 'tile-toggle');
+    expect(hdrChip.textContent).toContain('ON');
+    expect(gridTile.textContent).toContain('On');
+
+    await act(async () => {
+      hdrChip.click();
+    });
+    expect(hdrChip.textContent).toContain('OFF');
+    expect(gridTile.textContent).toContain('Off');
+
+    // Switching Wi-Fi preset to Weak reveals the weak-only Wi-Fi indicator
+    const wifiSelect = container.querySelector<HTMLSelectElement>('#sim-wifi-select')!;
+    await act(async () => {
+      wifiSelect.value = 'weak';
+      wifiSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const wifiEl = container.querySelector('[data-header-item-type="wifi"]');
+    expect(wifiEl).not.toBeNull();
+    expect(wifiEl!.textContent).toContain('44%');
+
+    // Clicking quick sleep button opens sleep veil, and tapping veil wakes the panel
+    const sleepBtn = container.querySelector<HTMLButtonElement>('[data-header-item-type="sleep"]')!;
+    await act(async () => {
+      sleepBtn.click();
+    });
+    const sleepVeil = container.querySelector<HTMLButtonElement>('[data-testid="panel-sleep-veil"]');
+    expect(sleepVeil).not.toBeNull();
+
+    await act(async () => {
+      sleepVeil!.click();
+    });
+    expect(container.querySelector('[data-testid="panel-sleep-veil"]')).toBeNull();
+  });
 });

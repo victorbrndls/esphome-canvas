@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HaCatalogEntity, findMockEntity } from '../data/mockEntities';
 import { INTERACTION_TOKENS } from '../tokens/designTokens';
-import { TileInstance } from '../types/project';
+import { HeaderItem, TileInstance } from '../types/project';
 import {
   formatSensorDisplayValue,
   isEntityStateUnavailable,
   resolveEntityTimestampMs,
   tileUsesTimestamp,
 } from '../utils/haEntityHelpers';
+import { headerItemUsesTimestamp } from '../utils/headerHelpers';
 
 export type CanvasMode = 'edit' | 'simulate';
 export type CoverCommand = 'open' | 'stop' | 'close';
+export type SimWifiPreset = 'strong' | 'weak' | 'offline';
+export type HeaderEntityItem = Extract<HeaderItem, { type: 'entity' }>;
 
 export interface ResolvedTileSimState {
   isOn: boolean;
@@ -53,6 +56,7 @@ function resolveActiveOverride(
 
 interface UsePanelSimulationOptions {
   tiles: TileInstance[];
+  headerItems?: HeaderItem[];
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
 }
 
@@ -65,12 +69,18 @@ export function getSimBindingKey(tile: TileInstance): string {
   return trimmedEntityId ? trimmedEntityId : `tile:${tile.id}`;
 }
 
-function resolveBaselineState(
-  tile: TileInstance,
-  entity?: HaCatalogEntity
+export function getSimHeaderBindingKey(item: HeaderEntityItem): string {
+  const trimmedEntityId = item.entityId?.trim();
+  return trimmedEntityId ? trimmedEntityId : `header:${item.id}`;
+}
+
+function resolveBaselineForEntity(
+  entityId: string | undefined,
+  entity: HaCatalogEntity | undefined,
+  options?: { deviceClass?: string; decimals?: number }
 ): Omit<ResolvedTileSimState, 'isActionFeedbackActive'> & { lastNonZeroBrightness: number } {
-  const resolvedEntity = entity ?? findMockEntity(tile.entityId);
-  const effectiveEntityId = tile.entityId ?? resolvedEntity?.entityId;
+  const resolvedEntity = entity ?? findMockEntity(entityId);
+  const effectiveEntityId = entityId ?? resolvedEntity?.entityId;
   const naturalUnavailable =
     resolvedEntity !== undefined &&
     isEntityStateUnavailable(resolvedEntity.state, effectiveEntityId);
@@ -93,8 +103,8 @@ function resolveBaselineState(
   const sensorValue = resolvedEntity
     ? formatSensorDisplayValue(resolvedEntity.state, {
         entityId: effectiveEntityId,
-        deviceClass: tile.options?.deviceClass ?? resolvedEntity.attributes.deviceClass,
-        decimals: tile.options?.decimals,
+        deviceClass: options?.deviceClass ?? resolvedEntity.attributes.deviceClass,
+        decimals: options?.decimals,
       })
     : '22.4';
 
@@ -112,14 +122,27 @@ function resolveBaselineState(
   };
 }
 
+function resolveBaselineState(
+  tile: TileInstance,
+  entity?: HaCatalogEntity
+): Omit<ResolvedTileSimState, 'isActionFeedbackActive'> & { lastNonZeroBrightness: number } {
+  return resolveBaselineForEntity(tile.entityId, entity, {
+    deviceClass: tile.options?.deviceClass,
+    decimals: tile.options?.decimals,
+  });
+}
+
 export function usePanelSimulation({
   tiles,
+  headerItems = [],
   entitiesById,
 }: UsePanelSimulationOptions) {
   const [overrides, setOverrides] = useState<Record<string, SimEntryOverride>>({});
   const [unavailableKeys, setUnavailableKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [allUnavailable, setAllUnavailable] = useState(false);
   const [activeDimmerModalTileId, setActiveDimmerModalTileId] = useState<string | null>(null);
+  const [isSleeping, setIsSleeping] = useState(false);
+  const [simWifiPreset, setSimWifiPreset] = useState<SimWifiPreset>('strong');
   const [, setActionTick] = useState(0);
   const actionTimersRef = useRef<number[]>([]);
 
@@ -132,7 +155,8 @@ export function usePanelSimulation({
     };
   }, []);
 
-  const hasTimestampTiles = tiles.some(tileUsesTimestamp);
+  const hasTimestampTiles =
+    tiles.some(tileUsesTimestamp) || headerItems.some(headerItemUsesTimestamp);
   useEffect(() => {
     if (!hasTimestampTiles) {
       return;
@@ -424,16 +448,172 @@ export function usePanelSimulation({
       ? Array.from(unavailableKeys)[0]
       : 'none';
 
+  const getHeaderEntitySimState = useCallback(
+    (item: HeaderEntityItem, entity?: HaCatalogEntity): ResolvedTileSimState => {
+      const key = getSimHeaderBindingKey(item);
+      const resolvedEntity =
+        entity ?? (item.entityId ? entitiesById.get(item.entityId) : undefined);
+      const baseline = resolveBaselineForEntity(item.entityId, resolvedEntity, {
+        deviceClass: item.deviceClass,
+        decimals: item.decimals,
+      });
+      const override = overrides[key];
+
+      const isFaultInjected = allUnavailable || unavailableKeys.has(key);
+      const unavailable = baseline.unavailable || isFaultInjected;
+
+      const isOn = override?.isOn ?? baseline.isOn;
+      const brightness = isOn ? (override?.brightness ?? baseline.brightness) : 0;
+      const coverPosition = override?.coverPosition ?? baseline.coverPosition;
+      const coverCommand =
+        override?.coverCommand !== undefined ? override.coverCommand : baseline.coverCommand;
+      const isActionFeedbackActive =
+        !unavailable &&
+        override?.actionFeedbackUntil !== undefined &&
+        override.actionFeedbackUntil > Date.now();
+
+      return {
+        isOn,
+        brightness,
+        coverPosition,
+        coverCommand,
+        sensorValue: unavailable ? '—' : baseline.sensorValue,
+        unavailable,
+        isActionFeedbackActive,
+        lastChangedMs: override?.lastChangedMs ?? baseline.lastChangedMs,
+        lastUpdatedMs: override?.lastUpdatedMs ?? baseline.lastUpdatedMs,
+        lastReportedMs: override?.lastReportedMs ?? baseline.lastReportedMs,
+      };
+    },
+    [allUnavailable, entitiesById, overrides, unavailableKeys]
+  );
+
+  const toggleHeaderEntity = useCallback(
+    (item: HeaderEntityItem, entity?: HaCatalogEntity) => {
+      const state = getHeaderEntitySimState(item, entity);
+      if (state.unavailable) {
+        return;
+      }
+
+      const key = getSimHeaderBindingKey(item);
+      const resolvedEntity =
+        entity ?? (item.entityId ? entitiesById.get(item.entityId) : undefined);
+      const baseline = resolveBaselineForEntity(item.entityId, resolvedEntity, {
+        deviceClass: item.deviceClass,
+        decimals: item.decimals,
+      });
+      const now = Date.now();
+      const domain = item.entityId?.trim().split('.')[0]?.toLowerCase() ?? '';
+
+      setOverrides((prev) => {
+        const current = prev[key];
+        if (domain === 'cover') {
+          const currentPos = current?.coverPosition ?? baseline.coverPosition;
+          const nextPos = currentPos > 0 ? 0 : 100;
+          return {
+            ...prev,
+            [key]: {
+              ...current,
+              coverPosition: nextPos,
+              coverCommand: nextPos === 100 ? 'open' : 'close',
+              lastChangedMs: now,
+              lastUpdatedMs: now,
+              lastReportedMs: now,
+            },
+          };
+        }
+
+        const currentIsOn = current?.isOn ?? baseline.isOn;
+        const nextIsOn = !currentIsOn;
+        const rememberedBrightness =
+          current?.lastNonZeroBrightness ?? baseline.lastNonZeroBrightness;
+
+        if (domain === 'light') {
+          return {
+            ...prev,
+            [key]: {
+              ...current,
+              isOn: nextIsOn,
+              brightness: nextIsOn ? (rememberedBrightness > 0 ? rememberedBrightness : 75) : 0,
+              lastNonZeroBrightness:
+                current?.brightness && current.brightness > 0
+                  ? current.brightness
+                  : rememberedBrightness,
+              lastChangedMs: now,
+              lastUpdatedMs: now,
+              lastReportedMs: now,
+            },
+          };
+        }
+
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            isOn: nextIsOn,
+            lastChangedMs: now,
+            lastUpdatedMs: now,
+            lastReportedMs: now,
+          },
+        };
+      });
+    },
+    [entitiesById, getHeaderEntitySimState]
+  );
+
+  const triggerHeaderEntity = useCallback(
+    (item: HeaderEntityItem, entity?: HaCatalogEntity) => {
+      const state = getHeaderEntitySimState(item, entity);
+      if (state.unavailable) {
+        return;
+      }
+      const key = getSimHeaderBindingKey(item);
+      const now = Date.now();
+      const expiresAt = now + INTERACTION_TOKENS.actionFeedbackMs;
+
+      setOverrides((prev) => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          actionFeedbackUntil: expiresAt,
+          lastChangedMs: now,
+          lastUpdatedMs: now,
+          lastReportedMs: now,
+        },
+      }));
+
+      const timerId = window.setTimeout(() => {
+        setActionTick((tick) => tick + 1);
+      }, INTERACTION_TOKENS.actionFeedbackMs + 20);
+      actionTimersRef.current.push(timerId);
+    },
+    [getHeaderEntitySimState]
+  );
+
+  const sleepPanel = useCallback(() => {
+    setActiveDimmerModalTileId(null);
+    setIsSleeping(true);
+  }, []);
+
+  const wakePanel = useCallback(() => {
+    setIsSleeping(false);
+  }, []);
+
   const resetSimulation = useCallback(() => {
     setOverrides({});
     setUnavailableKeys(new Set());
     setAllUnavailable(false);
     setActiveDimmerModalTileId(null);
+    setIsSleeping(false);
+    setSimWifiPreset('strong');
   }, []);
 
   return {
     getTileSimState,
+    getHeaderEntitySimState,
     toggleTile,
+    toggleHeaderEntity,
+    triggerHeaderEntity,
     setBrightness,
     setCoverPosition,
     runCoverCommand,
@@ -441,6 +621,11 @@ export function usePanelSimulation({
     activeDimmerModalTileId,
     openDimmerModal,
     closeDimmerModal,
+    isSleeping,
+    sleepPanel,
+    wakePanel,
+    simWifiPreset,
+    setSimWifiPreset,
     faultSelectionValue,
     setUnavailableFault,
     resetSimulation,

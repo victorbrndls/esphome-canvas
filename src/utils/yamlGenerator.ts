@@ -21,18 +21,37 @@ import {
 import {
   CanvasProject,
   EntityTimestampField,
+  HeaderClockFormat,
+  HeaderDateFormat,
+  HeaderEntityDisplay,
+  HeaderEntityTapAction,
+  HeaderItem,
+  HeaderWifiDisplay,
+  HeaderWifiVisibility,
   ThemeMode,
   TileInstance,
   TileSlotContent,
   TimestampFormat,
 } from '../types/project';
 import {
+  extractEntityDomain,
   getBinarySensorStateLabels,
   isStatelessActionEntity,
   isTimestampSlotContent,
   resolveActionTarget,
   tileUsesTimestamp,
 } from './haEntityHelpers';
+import {
+  formatHeaderUnitSuffix,
+  getHeaderClockStrftime,
+  getHeaderDateStrftime,
+  headerHasSleepItem,
+  headerItemUsesTimestamp,
+  headerUsesHaTime,
+  normalizeHeaderEntityTapAction,
+  resolveHeaderConfig,
+  resolveHeaderTitle,
+} from './headerHelpers';
 import {
   generateApiEncryptionKey,
   isValidBase64NoiseKey,
@@ -210,12 +229,62 @@ interface TileWidgetIds {
   badgeVisibleOnline: boolean;
 }
 
+interface HeaderEntityBinding {
+  item: Extract<HeaderItem, { type: 'entity' }>;
+  entityId: string;
+  entityDomain: string;
+  display: HeaderEntityDisplay;
+  tapAction: HeaderEntityTapAction;
+  timestampField: EntityTimestampField;
+  timestampFormat: TimestampFormat;
+  mdiEntry: MdiIconEntry;
+  normalGlyph: string;
+  unavailableGlyph: string;
+  chipId: string;
+  iconLblId?: string;
+  valLblId?: string;
+}
+
+interface HeaderWifiRef {
+  boxId: string;
+  iconLblId: string;
+  textLblId?: string;
+  display: HeaderWifiDisplay;
+  visibility: HeaderWifiVisibility;
+}
+
+interface HeaderClockRef {
+  labelId: string;
+  format: HeaderClockFormat;
+}
+
+interface HeaderDateRef {
+  labelId: string;
+  format: HeaderDateFormat;
+  showIcon: boolean;
+}
+
+type HeaderPageWidgetEntry =
+  | { kind: 'entity'; binding: HeaderEntityBinding }
+  | { kind: 'wifi'; ref: HeaderWifiRef }
+  | { kind: 'clock'; ref: HeaderClockRef }
+  | { kind: 'date'; ref: HeaderDateRef }
+  | { kind: 'sleep'; buttonId: string; glyph: string };
+
+interface HeaderPageWidgets {
+  title: string | null;
+  apiStatusMode: 'dot' | 'warn_offline' | 'none';
+  apiIndicatorId?: string;
+  items: HeaderPageWidgetEntry[];
+}
+
 interface EntitySubscription {
   entityId: string;
   stateSensorId: string;
   hasDimmer: boolean;
   brightnessGlobalId?: string;
   lightOnGlobalId?: string;
+  hasBrightnessGlobalId?: string;
   brightnessSensorId?: string;
   hasPositionedCover: boolean;
   coverPosGlobalId?: string;
@@ -229,6 +298,7 @@ interface EntitySubscription {
   lastUpdatedGlobalId?: string;
   lastReportedGlobalId?: string;
   bindings: TileWidgetIds[];
+  headerBindings: HeaderEntityBinding[];
 }
 
 function getSubscriptionTsGlobalId(
@@ -329,6 +399,28 @@ function buildTimestampRefreshActions(
         );
       }
     }
+    for (const hb of sub.headerBindings) {
+      if (hb.display !== 'icon_timestamp' && hb.display !== 'timestamp') {
+        continue;
+      }
+      if (!hb.valLblId || (filterFields && !filterFields.has(hb.timestampField))) {
+        continue;
+      }
+      const tsGlobalId = getSubscriptionTsGlobalId(sub, hb.timestampField);
+      if (!tsGlobalId) {
+        continue;
+      }
+      lines.push(
+        `${pad}- if:`,
+        `${pad}    condition:`,
+        `${pad}      lambda: 'return !id(${sub.isOfflineGlobalId});'`,
+        `${pad}    then:`,
+        `${pad}      - lvgl.label.update:`,
+        `${pad}          id: ${hb.valLblId}`,
+        `${pad}          text: !lambda |-`,
+        ...buildTimestampLambdaBodyLines(tsGlobalId, hb.timestampFormat, baseIndent + 12)
+      );
+    }
   }
 
   return lines;
@@ -391,6 +483,21 @@ function collectExtraUnicodeGlyphs(project: CanvasProject): string[] {
   const chars = new Set<string>(['°', '·', '—']);
   const texts: string[] = [project.name];
 
+  if (project.showHeader) {
+    const headerConfig = resolveHeaderConfig(project);
+    for (let pIdx = 0; pIdx < project.pages.length; pIdx += 1) {
+      const headerTitle = resolveHeaderTitle(project, pIdx);
+      if (headerTitle) {
+        texts.push(headerTitle);
+      }
+    }
+    for (const item of headerConfig.items) {
+      if (item.type === 'entity' && item.unit) {
+        texts.push(item.unit);
+      }
+    }
+  }
+
   for (const page of project.pages) {
     texts.push(page.name);
     for (const tile of page.tiles) {
@@ -415,7 +522,8 @@ function collectExtraUnicodeGlyphs(project: CanvasProject): string[] {
 
 function collectProjectFontsAndGlyphs(
   project: CanvasProject,
-  tileWidgetList: TileWidgetIds[]
+  tileWidgetList: TileWidgetIds[],
+  headerWidgets: HeaderPageWidgets[]
 ): {
   extraTextGlyphs: string[];
   mdiGlyphs: MdiIconEntry[];
@@ -447,6 +555,40 @@ function collectProjectFontsAndGlyphs(
   ]);
   for (const tw of tileWidgetList) {
     usedMdiFontIds.add(tw.iconFontId);
+  }
+
+  if (project.showHeader) {
+    const headerConfig = resolveHeaderConfig(project);
+    if (headerConfig.apiStatusMode === 'warn_offline') {
+      addEntry(resolveMdiEntry('mdi:lan-disconnect'));
+      usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+    }
+    for (const hw of headerWidgets) {
+      for (const entry of hw.items) {
+        if (entry.kind === 'entity') {
+          if (entry.binding.iconLblId) {
+            addEntry(entry.binding.mdiEntry);
+            usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+          }
+        } else if (entry.kind === 'wifi') {
+          addEntry(resolveMdiEntry('mdi:wifi-strength-1'));
+          addEntry(resolveMdiEntry('mdi:wifi-strength-2'));
+          addEntry(resolveMdiEntry('mdi:wifi-strength-3'));
+          addEntry(resolveMdiEntry('mdi:wifi-strength-4'));
+          addEntry(resolveMdiEntry('mdi:wifi-strength-off'));
+          usedMdiFontIds.add(MDI_FONT_TOKENS.sm.id);
+        } else if (entry.kind === 'date' && entry.ref.showIcon) {
+          addEntry(resolveMdiEntry('mdi:calendar-blank-outline'));
+          usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+        } else if (entry.kind === 'sleep') {
+          const sleepItem = headerConfig.items.find((item) => item.type === 'sleep');
+          addEntry(
+            resolveMdiEntry((sleepItem?.type === 'sleep' && sleepItem.icon) || 'mdi:power-sleep')
+          );
+          usedMdiFontIds.add(MDI_FONT_TOKENS.xs.id);
+        }
+      }
+    }
   }
 
   const mdiFonts = Object.values(MDI_FONT_TOKENS).filter((token) => usedMdiFontIds.has(token.id));
@@ -1525,17 +1667,21 @@ function buildTileWidgetLines(
   return lines;
 }
 
-function buildSensorValueFormatterLines(
-  tw: TileWidgetIds,
+function buildSensorValueFormatterLinesFromOpts(
   entityId: string,
   indentSpaces: number,
-  opts?: { offlineText?: string; appendUnit?: string }
+  opts?: {
+    deviceClass?: string;
+    decimals?: number;
+    offlineText?: string;
+    appendUnitSuffix?: string;
+  }
 ): string[] {
   const pad = ' '.repeat(indentSpaces);
   const offlineText = opts?.offlineText ?? '—';
   const isBinary = entityId.startsWith('binary_sensor.');
   if (isBinary) {
-    const { onLabel, offLabel } = getBinarySensorStateLabels(tw.tile.options?.deviceClass);
+    const { onLabel, offLabel } = getBinarySensorStateLabels(opts?.deviceClass);
     return [
       `${pad}if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("${escapeCppString(offlineText)}");`,
       `${pad}if (x == "on") return std::string("${escapeCppString(onLabel)}");`,
@@ -1544,10 +1690,12 @@ function buildSensorValueFormatterLines(
     ];
   }
 
-  const decimals = tw.tile.options?.decimals;
-  const suffix = opts?.appendUnit ? ` + " ${escapeCppString(opts.appendUnit)}"` : '';
+  const decimals = opts?.decimals;
+  const suffix = opts?.appendUnitSuffix
+    ? ` + "${escapeCppString(opts.appendUnitSuffix)}"`
+    : '';
   const returnVal = (expr: string) =>
-    opts?.appendUnit ? `return ${expr}${suffix};` : `return ${expr};`;
+    opts?.appendUnitSuffix ? `return ${expr}${suffix};` : `return ${expr};`;
 
   const lines: string[] = [
     `${pad}if (x == "unavailable" || x == "unknown" || x.empty()) return std::string("${escapeCppString(offlineText)}");`,
@@ -1579,6 +1727,20 @@ function buildSensorValueFormatterLines(
   return lines;
 }
 
+function buildSensorValueFormatterLines(
+  tw: TileWidgetIds,
+  entityId: string,
+  indentSpaces: number,
+  opts?: { offlineText?: string; appendUnit?: string }
+): string[] {
+  return buildSensorValueFormatterLinesFromOpts(entityId, indentSpaces, {
+    deviceClass: tw.tile.options?.deviceClass,
+    decimals: tw.tile.options?.decimals,
+    offlineText: opts?.offlineText,
+    appendUnitSuffix: opts?.appendUnit ? ` ${opts.appendUnit}` : undefined,
+  });
+}
+
 function buildTextSensorBadgeVisibilityLines(
   badgeBoxId: string,
   offlineExpr: string
@@ -1594,12 +1756,16 @@ function buildTextSensorBadgeVisibilityLines(
   ];
 }
 
-function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): string[] {
-  if (subscriptions.length === 0) {
-    return [];
-  }
+function buildHomeAssistantSensorsLines(
+  subscriptions: EntitySubscription[],
+  wifiRefs: HeaderWifiRef[]
+): string[] {
+  const attributeSubs = subscriptions.filter((sub) => sub.hasDimmer || sub.hasPositionedCover);
+  const lines: string[] = [];
 
-  const lines: string[] = ['', '# Home Assistant Entity Subscriptions', 'text_sensor:'];
+  if (subscriptions.length > 0) {
+    lines.push('', '# Home Assistant Entity Subscriptions', 'text_sensor:');
+  }
 
   for (const sub of subscriptions) {
     const escapedEntity = escapeCppString(sub.entityId);
@@ -2043,6 +2209,97 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
       }
     }
 
+    for (const hb of sub.headerBindings) {
+      const offlineExpr = sub.isOfflineExpr;
+      const isCheckedExpr =
+        hb.entityDomain === 'cover' ? 'x != "closed"' : 'x == "on"';
+      lines.push(
+        '      - lvgl.widget.update:',
+        `          id: ${hb.chipId}`,
+        '          state:',
+        ...(hb.tapAction === 'toggle' ? [`            checked: !lambda 'return ${isCheckedExpr};'`] : []),
+        `            disabled: !lambda 'return ${offlineExpr};'`
+      );
+      if (hb.iconLblId) {
+        lines.push(
+          '      - lvgl.label.update:',
+          `          id: ${hb.iconLblId}`,
+          `          text: !lambda 'return (${offlineExpr}) ? std::string("${hb.unavailableGlyph}") : std::string("${hb.normalGlyph}");'`
+        );
+      }
+      if (hb.valLblId) {
+        if (hb.display === 'icon_timestamp' || hb.display === 'timestamp') {
+          const tsGlobalId = getSubscriptionTsGlobalId(sub, hb.timestampField)!;
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            '          text: !lambda |-',
+            `            if (${offlineExpr}) return std::string("—");`,
+            ...buildTimestampLambdaBodyLines(tsGlobalId, hb.timestampFormat, 12)
+          );
+        } else if (hb.entityDomain === 'light' && sub.lightOnGlobalId && sub.brightnessGlobalId) {
+          const onId = sub.lightOnGlobalId;
+          const brightId = sub.brightnessGlobalId;
+          const onExpr = sub.hasBrightnessGlobalId
+            ? `id(${sub.hasBrightnessGlobalId}) ? (std::to_string(id(${brightId})) + "%") : std::string("ON")`
+            : 'std::string("ON")';
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return id(${onId}) ? (${onExpr}) : std::string("OFF");'`
+          );
+        } else if (
+          hb.entityDomain === 'switch' ||
+          hb.entityDomain === 'input_boolean' ||
+          hb.entityDomain === 'automation'
+        ) {
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return (x == "on") ? std::string("ON") : std::string("OFF");'`
+          );
+        } else if (hb.entityDomain === 'cover') {
+          if (sub.hasPositionedCover && sub.coverPosGlobalId) {
+            const posId = sub.coverPosGlobalId;
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${hb.valLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return std::to_string(id(${posId})) + "%";'`
+            );
+          } else {
+            lines.push(
+              '      - lvgl.label.update:',
+              `          id: ${hb.valLblId}`,
+              `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return (x == "closed") ? std::string("Closed") : std::string("Open");'`
+            );
+          }
+        } else if (isStatelessActionEntity(hb.entityId) || hb.entityDomain === 'script') {
+          const scriptFallback =
+            hb.entityDomain === 'script'
+              ? '(x == "on") ? std::string("On") : std::string("Run")'
+              : 'std::string("Run")';
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            `          text: !lambda 'if (${offlineExpr}) return std::string("—"); return ${scriptFallback};'`
+          );
+        } else {
+          const unitSuffix = formatHeaderUnitSuffix(hb.item.unit);
+          lines.push(
+            '      - lvgl.label.update:',
+            `          id: ${hb.valLblId}`,
+            '          text: !lambda |-',
+            ...buildSensorValueFormatterLinesFromOpts(hb.entityId, 12, {
+              deviceClass: hb.item.deviceClass,
+              decimals: hb.item.decimals,
+              offlineText: '—',
+              appendUnitSuffix: unitSuffix || undefined,
+            })
+          );
+        }
+      }
+    }
+
     if (sub.hasDimmer && sub.brightnessGlobalId && sub.lightOnGlobalId) {
       const brightId = sub.brightnessGlobalId;
       const onId = sub.lightOnGlobalId;
@@ -2066,10 +2323,61 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
     }
   }
 
-  const attributeSubs = subscriptions.filter((sub) => sub.hasDimmer || sub.hasPositionedCover);
-  if (attributeSubs.length > 0) {
+  if (attributeSubs.length > 0 || wifiRefs.length > 0) {
     lines.push('');
     lines.push('sensor:');
+
+    if (wifiRefs.length > 0) {
+      const wifi1 = formatLvglGlyph(resolveMdiEntry('mdi:wifi-strength-1').codepoint);
+      const wifi2 = formatLvglGlyph(resolveMdiEntry('mdi:wifi-strength-2').codepoint);
+      const wifi3 = formatLvglGlyph(resolveMdiEntry('mdi:wifi-strength-3').codepoint);
+      const wifi4 = formatLvglGlyph(resolveMdiEntry('mdi:wifi-strength-4').codepoint);
+      lines.push(
+        '  - platform: wifi_signal',
+        '    id: panel_wifi_signal',
+        '    internal: true',
+        '    update_interval: 15s',
+        '    on_value:',
+        '      - if:',
+        '          condition:',
+        "            lambda: 'return std::isfinite(x);'",
+        '          then:'
+      );
+      for (const ref of wifiRefs) {
+        lines.push(
+          '            - lvgl.label.update:',
+          `                id: ${ref.iconLblId}`,
+          '                text: !lambda |-',
+          '                  int dbm = (int) roundf(x);',
+          `                  if (dbm >= -55) return std::string("${wifi4}");`,
+          `                  if (dbm >= -67) return std::string("${wifi3}");`,
+          `                  if (dbm >= -78) return std::string("${wifi2}");`,
+          `                  return std::string("${wifi1}");`
+        );
+        if (ref.textLblId) {
+          const textLambda =
+            ref.display === 'percent'
+              ? 'int pct = std::max(0, std::min(100, (int) roundf(2.0f * (x + 100.0f)))); return std::to_string(pct) + "%";'
+              : 'return std::to_string((int) roundf(x)) + " dBm";';
+          lines.push(
+            '            - lvgl.label.update:',
+            `                id: ${ref.textLblId}`,
+            `                text: !lambda '${textLambda}'`
+          );
+        }
+        if (ref.visibility === 'weak') {
+          lines.push(
+            '            - if:',
+            '                condition:',
+            "                  lambda: 'return ((int) roundf(x)) < -72;'",
+            '                then:',
+            `                  - lvgl.widget.show: ${ref.boxId}`,
+            '                else:',
+            `                  - lvgl.widget.hide: ${ref.boxId}`
+          );
+        }
+      }
+    }
 
     for (const sub of attributeSubs) {
       if (sub.hasDimmer && sub.brightnessSensorId && sub.brightnessGlobalId && sub.lightOnGlobalId) {
@@ -2102,6 +2410,7 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
           '          then:',
           '            - lambda: |-',
           `                id(${brightId}) = std::max(0, std::min(100, (int) roundf((x / 255.0f) * 100.0f)));`,
+          ...(sub.hasBrightnessGlobalId ? [`                id(${sub.hasBrightnessGlobalId}) = true;`] : []),
           ...attrTsLines
         );
 
@@ -2128,6 +2437,15 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
               '            - lvgl.slider.update:',
               `                id: ${tw.sliderId}`,
               `                value: !lambda 'return id(${onId}) ? id(${brightId}) : 0;'`
+            );
+          }
+        }
+        for (const hb of sub.headerBindings) {
+          if (hb.entityDomain === 'light' && hb.valLblId) {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${hb.valLblId}`,
+              `                text: !lambda 'return id(${onId}) ? (std::to_string(id(${brightId})) + "%") : std::string("OFF");'`
             );
           }
         }
@@ -2214,6 +2532,15 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
             );
           }
         }
+        for (const hb of sub.headerBindings) {
+          if (hb.entityDomain === 'cover' && hb.valLblId) {
+            lines.push(
+              '            - lvgl.label.update:',
+              `                id: ${hb.valLblId}`,
+              `                text: !lambda 'return std::to_string(id(${posId})) + "%";'`
+            );
+          }
+        }
         lines.push(
           ...buildTimestampRefreshActions(
             [sub],
@@ -2222,6 +2549,301 @@ function buildHomeAssistantSensorsLines(subscriptions: EntitySubscription[]): st
           )
         );
       }
+    }
+  }
+
+  return lines;
+}
+
+function buildHeaderWidgetsLines(
+  hw: HeaderPageWidgets,
+  geometry: CanvasGeometry,
+  palette: ThemePalette,
+  subscriptionsByEntity: ReadonlyMap<string, EntitySubscription>
+): string[] {
+  const lines: string[] = [
+    '        - obj:',
+    '            x: 0',
+    '            y: 0',
+    `            width: ${geometry.screenWidth}`,
+    `            height: ${geometry.headerHeight}`,
+    `            styles: ${STYLE_IDS.header}`,
+    '            scrollable: false',
+    '            clickable: false',
+    '            layout:',
+    '              type: FLEX',
+    '              flex_flow: ROW',
+    '              flex_align_main: START',
+    '              flex_align_cross: CENTER',
+    `              pad_column: ${GEOMETRY_TOKENS.headerItemGapPx}`,
+    '            widgets:',
+  ];
+
+  if (hw.apiStatusMode === 'dot' && hw.apiIndicatorId) {
+    lines.push(
+      '              - obj:',
+      `                  id: ${hw.apiIndicatorId}`,
+      `                  width: ${GEOMETRY_TOKENS.headerStatusDotPx}`,
+      `                  height: ${GEOMETRY_TOKENS.headerStatusDotPx}`,
+      `                  radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
+      `                  bg_color: ${toLvglHex(palette.headerMutedText)}`,
+      '                  bg_opa: COVER',
+      '                  border_width: 0',
+      '                  clickable: false',
+      '                  scrollable: false'
+    );
+  } else if (hw.apiStatusMode === 'warn_offline' && hw.apiIndicatorId) {
+    const disconnectGlyph = formatLvglGlyph(resolveMdiEntry('mdi:lan-disconnect').codepoint);
+    lines.push(
+      '              - obj:',
+      `                  id: ${hw.apiIndicatorId}`,
+      `                  height: ${GEOMETRY_TOKENS.headerChipHeightPx}`,
+      '                  width: SIZE_CONTENT',
+      '                  pad_left: 6',
+      '                  pad_right: 6',
+      `                  radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+      `                  styles: ${STYLE_IDS.amberPill}`,
+      '                  clickable: false',
+      '                  scrollable: false',
+      '                  widgets:',
+      '                    - label:',
+      '                        align: CENTER',
+      `                        text: "${disconnectGlyph}"`,
+      `                        text_font: ${MDI_FONT_TOKENS.xs.id}`
+    );
+  }
+
+  if (hw.title !== null) {
+    lines.push(
+      '              - label:',
+      '                  flex_grow: 1',
+      '                  long_mode: DOT',
+      `                  text: ${quoteYamlString(hw.title)}`,
+      `                  text_font: ${INTER_FONT_TOKENS.labelWide.id}`,
+      `                  text_color: ${toLvglHex(palette.headerText)}`
+    );
+  } else {
+    lines.push(
+      '              - obj:',
+      '                  flex_grow: 1',
+      '                  height: 1',
+      '                  bg_opa: TRANSP',
+      '                  border_width: 0',
+      '                  clickable: false',
+      '                  scrollable: false'
+    );
+  }
+
+  for (const entry of hw.items) {
+    if (entry.kind === 'entity') {
+      const b = entry.binding;
+      const isInteractive = b.tapAction !== 'none' && Boolean(b.entityId);
+      const widgetType = isInteractive ? 'button' : 'obj';
+      const sub = b.entityId ? subscriptionsByEntity.get(b.entityId) : undefined;
+      lines.push(
+        `              - ${widgetType}:`,
+        `                  id: ${b.chipId}`,
+        `                  height: ${GEOMETRY_TOKENS.headerChipHeightPx}`,
+        '                  width: SIZE_CONTENT',
+        `                  pad_left: ${GEOMETRY_TOKENS.headerChipPadXPx}`,
+        `                  pad_right: ${GEOMETRY_TOKENS.headerChipPadXPx}`,
+        `                  radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+        `                  styles: ${STYLE_IDS.subpill}`,
+        '                  scrollable: false',
+        `                  clickable: ${isInteractive ? 'true' : 'false'}`,
+        '                  layout:',
+        '                    type: FLEX',
+        '                    flex_flow: ROW',
+        '                    flex_align_main: CENTER',
+        '                    flex_align_cross: CENTER',
+        `                    pad_column: ${GEOMETRY_TOKENS.headerChipGapPx}`
+      );
+      if (b.tapAction === 'toggle') {
+        lines.push(
+          '                  checked:',
+          `                    styles: ${STYLE_IDS.amberPill}`,
+          `                    radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`
+        );
+      }
+      if (isInteractive) {
+        lines.push(
+          '                  pressed:',
+          `                    styles: ${STYLE_IDS.subpillPressed}`,
+          `                    radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`
+        );
+      }
+      lines.push(
+        '                  disabled:',
+        `                    styles: ${STYLE_IDS.tileUnavailable}`,
+        `                    radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`
+      );
+      if (isInteractive && b.entityId) {
+        if (b.tapAction === 'toggle') {
+          lines.push(
+            '                  on_short_click:',
+            '                    - homeassistant.action:',
+            '                        action: homeassistant.toggle',
+            '                        data:',
+            `                          entity_id: ${quoteYamlString(b.entityId)}`
+          );
+        } else if (b.tapAction === 'trigger') {
+          const { service } = resolveActionTarget(b.entityId);
+          lines.push(
+            '                  on_short_click:',
+            '                    - homeassistant.action:',
+            `                        action: ${service}`,
+            '                        data:',
+            `                          entity_id: ${quoteYamlString(b.entityId)}`
+          );
+          if (sub?.tracksTimestamps) {
+            const tsAssignLines: string[] = [];
+            if (sub.lastChangedGlobalId) {
+              tsAssignLines.push(`                          id(${sub.lastChangedGlobalId}) = ts;`);
+            }
+            if (sub.lastUpdatedGlobalId) {
+              tsAssignLines.push(`                          id(${sub.lastUpdatedGlobalId}) = ts;`);
+            }
+            if (sub.lastReportedGlobalId) {
+              tsAssignLines.push(`                          id(${sub.lastReportedGlobalId}) = ts;`);
+            }
+            if (tsAssignLines.length > 0) {
+              lines.push(
+                '                    - lambda: |-',
+                '                        auto now = id(ha_time).now();',
+                '                        if (now.is_valid()) {',
+                '                          uint32_t ts = (uint32_t) now.timestamp;',
+                ...tsAssignLines,
+                '                        }',
+                ...buildTimestampRefreshActions([sub], 20)
+              );
+            }
+          }
+        }
+      }
+      lines.push('                  widgets:');
+      if (b.iconLblId) {
+        lines.push(
+          '                    - label:',
+          `                        id: ${b.iconLblId}`,
+          `                        text: "${b.normalGlyph}"`,
+          `                        text_font: ${MDI_FONT_TOKENS.xs.id}`
+        );
+      }
+      if (b.valLblId) {
+        lines.push(
+          '                    - label:',
+          `                        id: ${b.valLblId}`,
+          '                        text: "—"',
+          `                        text_font: ${INTER_FONT_TOKENS.caption.id}`
+        );
+      }
+    } else if (entry.kind === 'wifi') {
+      const ref = entry.ref;
+      const initGlyph = formatLvglGlyph(
+        resolveMdiEntry(ref.visibility === 'weak' ? 'mdi:wifi-strength-off' : 'mdi:wifi-strength-4')
+          .codepoint
+      );
+      const colorHex = toLvglHex(
+        ref.visibility === 'weak' ? palette.amber.text : palette.headerMutedText
+      );
+      lines.push(
+        '              - obj:',
+        `                  id: ${ref.boxId}`,
+        `                  height: ${GEOMETRY_TOKENS.headerChipHeightPx}`,
+        '                  width: SIZE_CONTENT',
+        '                  bg_opa: TRANSP',
+        '                  border_width: 0',
+        '                  scrollable: false',
+        '                  clickable: false',
+        ...(ref.visibility === 'weak' ? ['                  hidden: true'] : []),
+        '                  layout:',
+        '                    type: FLEX',
+        '                    flex_flow: ROW',
+        '                    flex_align_main: CENTER',
+        '                    flex_align_cross: CENTER',
+        `                    pad_column: ${GEOMETRY_TOKENS.headerChipGapPx}`,
+        '                  widgets:',
+        '                    - label:',
+        `                        id: ${ref.iconLblId}`,
+        `                        text: "${initGlyph}"`,
+        `                        text_font: ${MDI_FONT_TOKENS.sm.id}`,
+        `                        text_color: ${colorHex}`
+      );
+      if (ref.textLblId) {
+        lines.push(
+          '                    - label:',
+          `                        id: ${ref.textLblId}`,
+          '                        text: "—"',
+          `                        text_font: ${INTER_FONT_TOKENS.caption.id}`,
+          `                        text_color: ${colorHex}`
+        );
+      }
+    } else if (entry.kind === 'date') {
+      const ref = entry.ref;
+      if (ref.showIcon) {
+        const calGlyph = formatLvglGlyph(resolveMdiEntry('mdi:calendar-blank-outline').codepoint);
+        lines.push(
+          '              - obj:',
+          `                  height: ${GEOMETRY_TOKENS.headerChipHeightPx}`,
+          '                  width: SIZE_CONTENT',
+          '                  bg_opa: TRANSP',
+          '                  border_width: 0',
+          '                  scrollable: false',
+          '                  clickable: false',
+          '                  layout:',
+          '                    type: FLEX',
+          '                    flex_flow: ROW',
+          '                    flex_align_main: CENTER',
+          '                    flex_align_cross: CENTER',
+          `                    pad_column: ${GEOMETRY_TOKENS.headerChipGapPx}`,
+          '                  widgets:',
+          '                    - label:',
+          `                        text: "${calGlyph}"`,
+          `                        text_font: ${MDI_FONT_TOKENS.xs.id}`,
+          `                        text_color: ${toLvglHex(palette.headerMutedText)}`,
+          '                    - label:',
+          `                        id: ${ref.labelId}`,
+          '                        text: "-- --"',
+          `                        text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
+          `                        text_color: ${toLvglHex(palette.headerMutedText)}`
+        );
+      } else {
+        lines.push(
+          '              - label:',
+          `                  id: ${ref.labelId}`,
+          '                  text: "-- --"',
+          `                  text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
+          `                  text_color: ${toLvglHex(palette.headerMutedText)}`
+        );
+      }
+    } else if (entry.kind === 'clock') {
+      lines.push(
+        '              - label:',
+        `                  id: ${entry.ref.labelId}`,
+        '                  text: "--:--"',
+        `                  text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
+        `                  text_color: ${toLvglHex(palette.headerMutedText)}`
+      );
+    } else if (entry.kind === 'sleep') {
+      lines.push(
+        '              - button:',
+        `                  id: ${entry.buttonId}`,
+        `                  width: ${GEOMETRY_TOKENS.headerSleepBtnSizePx}`,
+        `                  height: ${GEOMETRY_TOKENS.headerSleepBtnSizePx}`,
+        `                  radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+        `                  styles: ${STYLE_IDS.subpill}`,
+        '                  pressed:',
+        `                    styles: ${STYLE_IDS.subpillPressed}`,
+        `                    radius: ${GEOMETRY_TOKENS.headerChipRadiusPx}`,
+        '                  on_short_click:',
+        '                    - light.turn_off: display_backlight',
+        '                    - lvgl.pause:',
+        '                  widgets:',
+        '                    - label:',
+        '                        align: CENTER',
+        `                        text: "${entry.glyph}"`,
+        `                        text_font: ${MDI_FONT_TOKENS.xs.id}`
+      );
     }
   }
 
@@ -2237,8 +2859,11 @@ export function generatePanelYaml(project: CanvasProject): string {
   const board = getBoardPreset(project.boardId);
   const geometry = computeCanvasGeometry(board, project.grid, project.showHeader);
   const hasIdleSleep = project.sleepTimeoutSeconds > 0;
+  const hasHeaderSleep = headerHasSleepItem(project);
+  const hasTapToWake = hasIdleSleep || hasHeaderSleep;
   const theme = project.theme;
   const palette = THEME_PALETTES[theme];
+  const headerConfig = resolveHeaderConfig(project);
 
   const reservedIds = [
     'panel_display',
@@ -2248,6 +2873,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     'backlight_pwm',
     'display_backlight',
     'ha_time',
+    'panel_wifi_signal',
     'active_dimmer_entity',
     'active_dimmer_is_on',
     'header_status_dot',
@@ -2270,12 +2896,171 @@ export function generatePanelYaml(project: CanvasProject): string {
   const registry = new IdRegistry(reservedIds);
   const pageIds: string[] = [];
   const pageTileWidgets: TileWidgetIds[][] = [];
+  const pageHeaderWidgets: HeaderPageWidgets[] = [];
   const allTileWidgets: TileWidgetIds[] = [];
+  const allHeaderWifiRefs: HeaderWifiRef[] = [];
+  const allHeaderClockRefs: HeaderClockRef[] = [];
+  const allHeaderDateRefs: HeaderDateRef[] = [];
+  const allHeaderApiIndicatorIds: string[] = [];
   const subscriptionsByEntity = new Map<string, EntitySubscription>();
 
-  for (const page of project.pages) {
+  const ensureEntitySubscription = (entityId: string): EntitySubscription => {
+    let sub = subscriptionsByEntity.get(entityId);
+    if (!sub) {
+      sub = {
+        entityId,
+        stateSensorId: registry.allocate('ha_state', entityId),
+        hasDimmer: false,
+        hasPositionedCover: false,
+        tracksTimestamps: false,
+        isOfflineExpr: isStatelessActionEntity(entityId)
+          ? 'x == "unavailable"'
+          : 'x == "unavailable" || x == "unknown" || x.empty()',
+        bindings: [],
+        headerBindings: [],
+      };
+      subscriptionsByEntity.set(entityId, sub);
+    }
+    return sub;
+  };
+
+  for (let pIdx = 0; pIdx < project.pages.length; pIdx += 1) {
+    const page = project.pages[pIdx];
     const pageId = registry.allocate('page', page.id || page.name);
     pageIds.push(pageId);
+
+    if (project.showHeader) {
+      let apiIndicatorId: string | undefined;
+      if (headerConfig.apiStatusMode === 'dot') {
+        apiIndicatorId =
+          pIdx === 0 ? 'header_status_dot' : registry.allocate('header_status_dot', String(pIdx + 1));
+        allHeaderApiIndicatorIds.push(apiIndicatorId);
+      } else if (headerConfig.apiStatusMode === 'warn_offline') {
+        apiIndicatorId = registry.allocate('header_api_warn', pIdx === 0 ? '' : String(pIdx + 1));
+        allHeaderApiIndicatorIds.push(apiIndicatorId);
+      }
+
+      const headerEntries: HeaderPageWidgetEntry[] = [];
+      for (const item of headerConfig.items) {
+        if (item.type === 'clock') {
+          const labelId =
+            pIdx === 0
+              ? 'header_clock_label'
+              : registry.allocate('header_clock_label', String(pIdx + 1));
+          const ref: HeaderClockRef = {
+            labelId,
+            format: item.format ?? '24h',
+          };
+          allHeaderClockRefs.push(ref);
+          headerEntries.push({ kind: 'clock', ref });
+        } else if (item.type === 'date') {
+          const ref: HeaderDateRef = {
+            labelId: registry.allocate('header_date_lbl', pIdx === 0 ? '' : String(pIdx + 1)),
+            format: item.format ?? 'weekday_short',
+            showIcon: Boolean(item.showIcon),
+          };
+          allHeaderDateRefs.push(ref);
+          headerEntries.push({ kind: 'date', ref });
+        } else if (item.type === 'wifi') {
+          const display: HeaderWifiDisplay = item.display ?? 'icon';
+          const ref: HeaderWifiRef = {
+            boxId: registry.allocate('header_wifi_box', pIdx === 0 ? '' : String(pIdx + 1)),
+            iconLblId: registry.allocate('header_wifi_icon', pIdx === 0 ? '' : String(pIdx + 1)),
+            ...(display !== 'icon'
+              ? {
+                  textLblId: registry.allocate(
+                    'header_wifi_lbl',
+                    pIdx === 0 ? '' : String(pIdx + 1)
+                  ),
+                }
+              : {}),
+            display,
+            visibility: item.visibility ?? 'always',
+          };
+          allHeaderWifiRefs.push(ref);
+          headerEntries.push({ kind: 'wifi', ref });
+        } else if (item.type === 'sleep') {
+          const mdiEntry = resolveMdiEntry(item.icon || 'mdi:power-sleep');
+          headerEntries.push({
+            kind: 'sleep',
+            buttonId: registry.allocate('header_sleep_btn', pIdx === 0 ? '' : String(pIdx + 1)),
+            glyph: formatLvglGlyph(mdiEntry.codepoint),
+          });
+        } else if (item.type === 'entity') {
+          const entityId = item.entityId?.trim() ?? '';
+          const entityDomain = extractEntityDomain(entityId);
+          const display: HeaderEntityDisplay = item.display ?? 'icon_value';
+          const tapAction = normalizeHeaderEntityTapAction(entityId, item.tapAction);
+          const timestampField: EntityTimestampField = item.timestampField ?? 'last_changed';
+          const timestampFormat: TimestampFormat = item.timestampFormat ?? 'relative';
+          const mdiEntry = resolveMdiEntry(item.icon || 'mdi:circle-outline');
+          const showIcon =
+            display === 'icon_value' || display === 'icon' || display === 'icon_timestamp';
+          const showVal = display !== 'icon';
+          const tag = item.id || entityId || 'entity';
+          const binding: HeaderEntityBinding = {
+            item,
+            entityId,
+            entityDomain,
+            display,
+            tapAction,
+            timestampField,
+            timestampFormat,
+            mdiEntry,
+            normalGlyph: formatLvglGlyph(mdiEntry.codepoint),
+            unavailableGlyph: formatLvglGlyph(
+              resolveMdiEntry('mdi:alert-circle-outline').codepoint
+            ),
+            chipId: registry.allocate('hdr_chip', tag),
+            ...(showIcon ? { iconLblId: registry.allocate('hdr_icon', tag) } : {}),
+            ...(showVal ? { valLblId: registry.allocate('hdr_val', tag) } : {}),
+          };
+          headerEntries.push({ kind: 'entity', binding });
+
+          if (entityId) {
+            const sub = ensureEntitySubscription(entityId);
+            sub.headerBindings.push(binding);
+
+            if (entityDomain === 'light' && showVal) {
+              if (!sub.hasDimmer) {
+                sub.hasDimmer = true;
+                sub.brightnessGlobalId = registry.allocate('bright_pct', entityId);
+                sub.lightOnGlobalId = registry.allocate('light_on', entityId);
+                sub.brightnessSensorId = registry.allocate('ha_bright', entityId);
+              }
+              if (!sub.hasBrightnessGlobalId) {
+                sub.hasBrightnessGlobalId = registry.allocate('has_bright', entityId);
+              }
+            }
+
+            if (headerItemUsesTimestamp(item)) {
+              if (!sub.tracksTimestamps) {
+                sub.tracksTimestamps = true;
+                sub.hasStateGlobalId = registry.allocate('has_state', entityId);
+                sub.isOfflineGlobalId = registry.allocate('is_offline', entityId);
+                sub.prevStateGlobalId = registry.allocate('prev_state', entityId);
+              }
+              if (timestampField === 'last_changed' && !sub.lastChangedGlobalId) {
+                sub.lastChangedGlobalId = registry.allocate('ts_chg', entityId);
+              }
+              if (timestampField === 'last_updated' && !sub.lastUpdatedGlobalId) {
+                sub.lastUpdatedGlobalId = registry.allocate('ts_upd', entityId);
+              }
+              if (timestampField === 'last_reported' && !sub.lastReportedGlobalId) {
+                sub.lastReportedGlobalId = registry.allocate('ts_rep', entityId);
+              }
+            }
+          }
+        }
+      }
+
+      pageHeaderWidgets.push({
+        title: resolveHeaderTitle(project, pIdx),
+        apiStatusMode: headerConfig.apiStatusMode,
+        apiIndicatorId,
+        items: headerEntries,
+      });
+    }
 
     const widgetsForPage: TileWidgetIds[] = [];
     for (const tile of page.tiles) {
@@ -2355,21 +3140,7 @@ export function generatePanelYaml(project: CanvasProject): string {
 
       const entityId = tile.entityId?.trim();
       if (entityId) {
-        let sub = subscriptionsByEntity.get(entityId);
-        if (!sub) {
-          sub = {
-            entityId,
-            stateSensorId: registry.allocate('ha_state', entityId),
-            hasDimmer: false,
-            hasPositionedCover: false,
-            tracksTimestamps: false,
-            isOfflineExpr: isStatelessActionEntity(entityId)
-              ? 'x == "unavailable"'
-              : 'x == "unavailable" || x == "unknown" || x.empty()',
-            bindings: [],
-          };
-          subscriptionsByEntity.set(entityId, sub);
-        }
+        const sub = ensureEntitySubscription(entityId);
         sub.bindings.push(tw);
 
         if (tile.type === 'dimmer' && !sub.hasDimmer) {
@@ -2412,7 +3183,8 @@ export function generatePanelYaml(project: CanvasProject): string {
   const subscriptions = Array.from(subscriptionsByEntity.values());
   const { extraTextGlyphs, mdiGlyphs, mdiFonts } = collectProjectFontsAndGlyphs(
     project,
-    allTileWidgets
+    allTileWidgets,
+    pageHeaderWidgets
   );
 
   const encryptionMode = project.apiEncryptionMode ?? 'inline';
@@ -2450,6 +3222,31 @@ export function generatePanelYaml(project: CanvasProject): string {
       wifiLines.push(`    dns1: ${normalizeIpv4Input(manualIp.dns1)}`);
     }
   }
+  if (allHeaderWifiRefs.length > 0) {
+    const wifiOffGlyph = formatLvglGlyph(resolveMdiEntry('mdi:wifi-strength-off').codepoint);
+    wifiLines.push(
+      '  on_connect:',
+      '    - component.update: panel_wifi_signal',
+      '  on_disconnect:'
+    );
+    for (const ref of allHeaderWifiRefs) {
+      wifiLines.push(
+        '    - lvgl.label.update:',
+        `        id: ${ref.iconLblId}`,
+        `        text: "${wifiOffGlyph}"`
+      );
+      if (ref.textLblId) {
+        wifiLines.push(
+          '    - lvgl.label.update:',
+          `        id: ${ref.textLblId}`,
+          '        text: "Off"'
+        );
+      }
+      if (ref.visibility === 'weak') {
+        wifiLines.push(`    - lvgl.widget.show: ${ref.boxId}`);
+      }
+    }
+  }
 
   const lines: string[] = [
     '# ============================================================================',
@@ -2485,17 +3282,34 @@ export function generatePanelYaml(project: CanvasProject): string {
     ...apiLines,
   ];
 
-  if (project.showHeader) {
-    lines.push(
-      '  on_client_connected:',
-      '    - lvgl.widget.update:',
-      '        id: header_status_dot',
-      `        bg_color: ${toLvglHex(palette.statusOnline)}`,
-      '  on_client_disconnected:',
-      '    - lvgl.widget.update:',
-      '        id: header_status_dot',
-      `        bg_color: ${toLvglHex(palette.headerMutedText)}`
-    );
+  if (project.showHeader && allHeaderApiIndicatorIds.length > 0) {
+    if (headerConfig.apiStatusMode === 'dot') {
+      lines.push('  on_client_connected:');
+      for (const dotId of allHeaderApiIndicatorIds) {
+        lines.push(
+          '    - lvgl.widget.update:',
+          `        id: ${dotId}`,
+          `        bg_color: ${toLvglHex(palette.statusOnline)}`
+        );
+      }
+      lines.push('  on_client_disconnected:');
+      for (const dotId of allHeaderApiIndicatorIds) {
+        lines.push(
+          '    - lvgl.widget.update:',
+          `        id: ${dotId}`,
+          `        bg_color: ${toLvglHex(palette.headerMutedText)}`
+        );
+      }
+    } else if (headerConfig.apiStatusMode === 'warn_offline') {
+      lines.push('  on_client_connected:');
+      for (const warnId of allHeaderApiIndicatorIds) {
+        lines.push(`    - lvgl.widget.hide: ${warnId}`);
+      }
+      lines.push('  on_client_disconnected:');
+      for (const warnId of allHeaderApiIndicatorIds) {
+        lines.push(`    - lvgl.widget.show: ${warnId}`);
+      }
+    }
   }
 
   const otaLines: string[] = ['', 'ota:', '  - platform: esphome'];
@@ -2513,21 +3327,32 @@ export function generatePanelYaml(project: CanvasProject): string {
   );
   lines.push(...otaLines);
 
-  const hasTimestampTiles = subscriptions.some((sub) => sub.tracksTimestamps);
-  if (project.showHeader || hasTimestampTiles) {
+  const hasTimestampSubs = subscriptions.some((sub) => sub.tracksTimestamps);
+  if (headerUsesHaTime(project) || hasTimestampSubs) {
     const buildTimeHandlerLines = (actionIndent: number): string[] => {
       const pad = ' '.repeat(actionIndent);
       const result: string[] = [];
-      if (project.showHeader) {
+      for (const ref of allHeaderClockRefs) {
+        const strftimeFmt = getHeaderClockStrftime(ref.format);
         result.push(
           `${pad}- lvgl.label.update:`,
-          `${pad}    id: header_clock_label`,
+          `${pad}    id: ${ref.labelId}`,
           `${pad}    text: !lambda |-`,
           `${pad}      auto now = id(ha_time).now();`,
-          `${pad}      return now.is_valid() ? now.strftime("%H:%M") : std::string("--:--");`
+          `${pad}      return now.is_valid() ? now.strftime("${strftimeFmt}") : std::string("--:--");`
         );
       }
-      if (hasTimestampTiles) {
+      for (const ref of allHeaderDateRefs) {
+        const strftimeFmt = getHeaderDateStrftime(ref.format);
+        result.push(
+          `${pad}- lvgl.label.update:`,
+          `${pad}    id: ${ref.labelId}`,
+          `${pad}    text: !lambda |-`,
+          `${pad}      auto now = id(ha_time).now();`,
+          `${pad}      return now.is_valid() ? now.strftime("${strftimeFmt}") : std::string("-- --");`
+        );
+      }
+      if (hasTimestampSubs) {
         const backfillLines: string[] = [];
         for (const sub of subscriptions) {
           if (!sub.tracksTimestamps || !sub.hasStateGlobalId) {
@@ -2662,7 +3487,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     '          ESP_LOGI("touch", "x=%d y=%d (raw=%d, %d)", touch.x, touch.y, touch.x_raw, touch.y_raw);'
   );
 
-  if (hasIdleSleep) {
+  if (hasTapToWake) {
     lines.push(
       '    on_release:',
       '      - if:',
@@ -2700,6 +3525,14 @@ export function generatePanelYaml(project: CanvasProject): string {
         '    restore_value: false',
         "    initial_value: 'false'"
       );
+      if (sub.hasBrightnessGlobalId) {
+        lines.push(
+          `  - id: ${sub.hasBrightnessGlobalId}`,
+          '    type: bool',
+          '    restore_value: false',
+          "    initial_value: 'false'"
+        );
+      }
     }
     if (sub.coverPosGlobalId) {
       lines.push(
@@ -2810,42 +3643,14 @@ export function generatePanelYaml(project: CanvasProject): string {
       '      widgets:'
     );
 
-    if (project.showHeader) {
+    if (project.showHeader && pageHeaderWidgets[pIdx]) {
       lines.push(
-        '        - obj:',
-        '            x: 0',
-        '            y: 0',
-        `            width: ${geometry.screenWidth}`,
-        `            height: ${geometry.headerHeight}`,
-        `            styles: ${STYLE_IDS.header}`,
-        '            scrollable: false',
-        '            clickable: false',
-        '            widgets:',
-        '              - obj:',
-        ...(pIdx === 0 ? ['                  id: header_status_dot'] : []),
-        '                  align: LEFT_MID',
-        `                  width: ${GEOMETRY_TOKENS.headerStatusDotPx}`,
-        `                  height: ${GEOMETRY_TOKENS.headerStatusDotPx}`,
-        `                  radius: ${GEOMETRY_TOKENS.sliderRadiusPx}`,
-        `                  bg_color: ${toLvglHex(palette.headerMutedText)}`,
-        '                  bg_opa: COVER',
-        '                  border_width: 0',
-        '                  clickable: false',
-        '                  scrollable: false',
-        '              - label:',
-        '                  align: LEFT_MID',
-        '                  x: 16',
-        `                  width: ${geometry.screenWidth - 110}`,
-        '                  long_mode: DOT',
-        `                  text: ${quoteYamlString(project.name)}`,
-        `                  text_font: ${INTER_FONT_TOKENS.labelWide.id}`,
-        `                  text_color: ${toLvglHex(palette.headerText)}`,
-        '              - label:',
-        ...(pIdx === 0 ? ['                  id: header_clock_label'] : []),
-        '                  align: RIGHT_MID',
-        '                  text: "--:--"',
-        `                  text_font: ${INTER_FONT_TOKENS.labelCompact.id}`,
-        `                  text_color: ${toLvglHex(palette.headerMutedText)}`
+        ...buildHeaderWidgetsLines(
+          pageHeaderWidgets[pIdx],
+          geometry,
+          palette,
+          subscriptionsByEntity
+        )
       );
     }
 
@@ -2880,7 +3685,7 @@ export function generatePanelYaml(project: CanvasProject): string {
     }
   }
 
-  lines.push(...buildHomeAssistantSensorsLines(subscriptions));
+  lines.push(...buildHomeAssistantSensorsLines(subscriptions, allHeaderWifiRefs));
 
   return lines.join('\n');
 }

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   mdiCheck,
+  mdiChevronLeft,
+  mdiChevronRight,
   mdiCodeTags,
   mdiContentCopy,
   mdiDownload,
+  mdiPlus,
   mdiRefresh,
   mdiTrashCanOutline,
   mdiTuneVariant,
@@ -15,6 +18,18 @@ import { HaCatalogEntity, MOCK_HA_ENTITIES } from '../../data/mockEntities';
 import {
   ApiEncryptionMode,
   CanvasProject,
+  EntityTimestampField,
+  HeaderApiStatusMode,
+  HeaderClockFormat,
+  HeaderConfig,
+  HeaderDateFormat,
+  HeaderEntityDisplay,
+  HeaderEntityTapAction,
+  HeaderItem,
+  HeaderTitleMode,
+  HeaderWifiDisplay,
+  HeaderWifiVisibility,
+  MAX_HEADER_ITEMS,
   ThemeMode,
   TileInstance,
   TileOptions,
@@ -24,6 +39,7 @@ import {
   WifiIpMode,
   WifiManualIpConfig,
   WifiPowerSaveMode,
+  generateId,
   slugifyDeviceName,
 } from '../../types/project';
 import {
@@ -47,7 +63,14 @@ import {
   resolveResizePlacement,
 } from '../../utils/gridLayout';
 import { downloadPanelYaml } from '../../utils/firmwareExport';
-import { tileUsesTimestamp } from '../../utils/haEntityHelpers';
+import { extractEntityDomain, tileUsesTimestamp } from '../../utils/haEntityHelpers';
+import {
+  createHeaderEntityItem,
+  getAllowedHeaderTapActions,
+  insertHeaderItemSmart,
+  normalizeHeaderEntityTapAction,
+  resolveHeaderConfig,
+} from '../../utils/headerHelpers';
 import { generatePanelYaml } from '../../utils/yamlGenerator';
 import { MdiIcon } from '../MdiIcon';
 
@@ -58,7 +81,9 @@ interface RightSidebarProps {
   tiles: TileInstance[];
   catalogEntities?: HaCatalogEntity[];
   selectedTile: TileInstance | null;
+  isHeaderSelected?: boolean;
   onSelectTile: (tileId: string | null) => void;
+  onSelectHeader?: (selected: boolean) => void;
   onUpdateTile: (tileId: string, updater: (tile: TileInstance) => TileInstance) => void;
   onDeleteTile: (tileId: string) => void;
   onUpdateProject: (updater: (project: CanvasProject) => CanvasProject) => void;
@@ -86,13 +111,16 @@ export function RightSidebar({
   tiles,
   catalogEntities = MOCK_HA_ENTITIES,
   selectedTile,
+  isHeaderSelected = false,
   onSelectTile,
+  onSelectHeader,
   onUpdateTile,
   onDeleteTile,
   onUpdateProject,
 }: RightSidebarProps) {
   const [activeTab, setActiveTab] = useState<RightTab>('inspector');
   const [showIconPicker, setShowIconPicker] = useState(false);
+  const [headerIconPickerItemId, setHeaderIconPickerItemId] = useState<string | null>(null);
   const [copiedYaml, setCopiedYaml] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState<string | null>(null);
   const [deviceDraft, setDeviceDraft] = useState<string | null>(null);
@@ -116,6 +144,7 @@ export function RightSidebar({
     setGatewayDraft(null);
     setSubnetDraft(null);
     setDns1Draft(null);
+    setHeaderIconPickerItemId(null);
   }, [project.id]);
 
   const liveYaml = useMemo(() => generatePanelYaml(project), [project]);
@@ -283,13 +312,6 @@ export function RightSidebar({
             }}
             className="stitch-mono mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-2 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff] focus:ring-2 focus:ring-[#7c74ff]/20"
           />
-          <datalist id="mock-ha-entities-datalist">
-            {catalogEntities.map((entity) => (
-              <option key={entity.entityId} value={entity.entityId}>
-                {entity.friendlyName}
-              </option>
-            ))}
-          </datalist>
         </div>
 
         {/* MDI Icon */}
@@ -1466,16 +1488,32 @@ export function RightSidebar({
         <div>
           <span className="block text-xs font-medium text-[#f2f3f5]/82">Top Header</span>
           <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.1] bg-[#181b22] px-3 py-2.5 text-xs text-[#f2f3f5]">
-            <span>Show room name and clock</span>
+            <span>Show slim top header bar</span>
             <input
               type="checkbox"
               checked={project.showHeader}
-              onChange={(event) =>
-                onUpdateProject((prev) => ({ ...prev, showHeader: event.target.checked }))
-              }
+              onChange={(event) => {
+                const checked = event.target.checked;
+                if (!checked) {
+                  onSelectHeader?.(false);
+                }
+                onUpdateProject((prev) => ({ ...prev, showHeader: checked }));
+              }}
               className="h-4 w-4 accent-[#7c74ff]"
             />
           </label>
+          {project.showHeader && (
+            <button
+              type="button"
+              onClick={() => onSelectHeader?.(true)}
+              className="mt-2 flex w-full items-center justify-between rounded-xl border border-white/[0.1] bg-[#191c24] px-3 py-2 text-xs font-medium text-[#f2f3f5]/88 transition hover:border-white/25 hover:bg-[#222631] hover:text-white"
+            >
+              <span>Configure header items</span>
+              <span className="stitch-mono text-[10px] text-[#f2f3f5]/55">
+                {resolveHeaderConfig(project).items.length}/{MAX_HEADER_ITEMS}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Panel Theme */}
@@ -1560,6 +1598,905 @@ export function RightSidebar({
     );
   };
 
+  const renderHeaderInspector = () => {
+    const resolvedHeader = resolveHeaderConfig(project);
+    const hasClock = resolvedHeader.items.some((item) => item.type === 'clock');
+    const hasDate = resolvedHeader.items.some((item) => item.type === 'date');
+    const hasWifi = resolvedHeader.items.some((item) => item.type === 'wifi');
+    const hasSleep = resolvedHeader.items.some((item) => item.type === 'sleep');
+    const isFull = resolvedHeader.items.length >= MAX_HEADER_ITEMS;
+
+    const updateHeader = (updater: (current: HeaderConfig) => HeaderConfig) => {
+      onUpdateProject((prev) => {
+        const current = resolveHeaderConfig(prev);
+        return {
+          ...prev,
+          header: updater(current),
+        };
+      });
+    };
+
+    const updateHeaderItem = (itemId: string, updater: (item: HeaderItem) => HeaderItem) => {
+      updateHeader((current) => ({
+        ...current,
+        items: current.items.map((item) => (item.id === itemId ? updater(item) : item)),
+      }));
+    };
+
+    const moveHeaderItem = (index: number, delta: -1 | 1) => {
+      const targetIndex = index + delta;
+      if (targetIndex < 0 || targetIndex >= resolvedHeader.items.length) {
+        return;
+      }
+      updateHeader((current) => {
+        const next = [...current.items];
+        const [moved] = next.splice(index, 1);
+        next.splice(targetIndex, 0, moved);
+        return { ...current, items: next };
+      });
+    };
+
+    const removeHeaderItem = (itemId: string) => {
+      if (headerIconPickerItemId === itemId) {
+        setHeaderIconPickerItemId(null);
+      }
+      updateHeader((current) => ({
+        ...current,
+        items: current.items.filter((item) => item.id !== itemId),
+      }));
+    };
+
+    const addHeaderItem = (item: HeaderItem) => {
+      updateHeader((current) => ({
+        ...current,
+        items: insertHeaderItemSmart(current.items, item),
+      }));
+    };
+
+    const addDefaultEntityItem = () => {
+      const preferred =
+        catalogEntities.find((entity) => entity.domain === 'sensor') ?? catalogEntities[0];
+      if (preferred) {
+        addHeaderItem(createHeaderEntityItem(preferred));
+        return;
+      }
+      addHeaderItem({
+        id: generateId('hdr'),
+        type: 'entity',
+        entityId: 'sensor.living_room_temperature',
+        icon: 'mdi:thermometer',
+        unit: '°C',
+        display: 'icon_value',
+      });
+    };
+
+    const HEADER_ITEM_LABELS: Record<HeaderItem['type'], string> = {
+      entity: 'HA Entity Chip',
+      wifi: 'Wi-Fi Signal',
+      date: 'Date',
+      clock: 'Clock',
+      sleep: 'Quick Sleep',
+    };
+
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
+          <div>
+            <span className="stitch-mono inline-flex items-center rounded-full border border-white/[0.14] bg-[#191c24] px-2.5 py-0.5 text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]">
+              Top Header Bar
+            </span>
+            <p className="stitch-mono mt-1.5 text-[11px] text-[#f2f3f5]/52">
+              {resolvedHeader.items.length} / {MAX_HEADER_ITEMS} right-side items
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectHeader?.(false)}
+            className="rounded-full border border-white/[0.12] bg-[#191c24] px-3 py-1 text-[11px] font-medium text-[#f2f3f5]/85 transition hover:border-white/25 hover:bg-[#222631] hover:text-white"
+          >
+            Project Settings
+          </button>
+        </div>
+
+        {/* Left Region */}
+        <div className="space-y-3.5 rounded-[18px] border border-white/[0.08] bg-[#181b22]/85 p-3.5">
+          <span className="stitch-mono block text-[11px] uppercase tracking-[0.12em] text-[#f2f3f5]/75">
+            Left Region
+          </span>
+
+          <div>
+            <label htmlFor="header-title-mode" className="block text-[11px] text-[#f2f3f5]/60">
+              Title Display
+            </label>
+            <select
+              id="header-title-mode"
+              value={resolvedHeader.titleMode}
+              onChange={(event) => {
+                const nextMode = event.target.value as HeaderTitleMode;
+                updateHeader((current) => ({
+                  ...current,
+                  titleMode: nextMode,
+                }));
+              }}
+              className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+            >
+              <option value="project">Project Name</option>
+              <option value="page">Page Name</option>
+              <option value="custom">Custom Text</option>
+              <option value="none">Hidden</option>
+            </select>
+
+            {resolvedHeader.titleMode === 'custom' && (
+              <input
+                id="header-custom-title"
+                type="text"
+                aria-label="Custom header title"
+                placeholder={project.name}
+                value={resolvedHeader.customTitle}
+                onChange={(event) =>
+                  updateHeader((current) => ({
+                    ...current,
+                    customTitle: event.target.value,
+                  }))
+                }
+                className="mt-2 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-3 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff]"
+              />
+            )}
+          </div>
+
+          <div>
+            <span className="block text-[11px] text-[#f2f3f5]/60">HA Connection Indicator</span>
+            <div
+              role="group"
+              aria-label="HA Connection Indicator"
+              className="mt-1.5 grid grid-cols-3 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5"
+            >
+              {(
+                [
+                  { value: 'dot', label: 'Dot' },
+                  { value: 'warn_offline', label: 'Warn' },
+                  { value: 'none', label: 'Off' },
+                ] as Array<{ value: HeaderApiStatusMode; label: string }>
+              ).map((option) => {
+                const active = resolvedHeader.apiStatusMode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() =>
+                      updateHeader((current) => ({
+                        ...current,
+                        apiStatusMode: option.value,
+                      }))
+                    }
+                    className={`rounded-full py-1.5 text-xs font-medium transition ${
+                      active
+                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[10px] leading-relaxed text-[#f2f3f5]/48">
+              {resolvedHeader.apiStatusMode === 'warn_offline'
+                ? 'Hides while Home Assistant is connected and shows an offline badge only if disconnected.'
+                : resolvedHeader.apiStatusMode === 'dot'
+                  ? 'Shows a steady status dot (green when connected to Home Assistant).'
+                  : 'Omits the Home Assistant connection indicator from the header.'}
+            </p>
+          </div>
+        </div>
+
+        {/* Right-Side Items */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="stitch-mono text-[11px] uppercase tracking-[0.12em] text-[#f2f3f5]/75">
+              Right-Side Items
+            </span>
+            <span className="text-[10px] text-[#f2f3f5]/48">Drag entities onto header too</span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              disabled={isFull}
+              onClick={addDefaultEntityItem}
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <MdiIcon path={mdiPlus} size={13} />
+              Entity
+            </button>
+            <button
+              type="button"
+              disabled={isFull || hasWifi}
+              onClick={() =>
+                addHeaderItem({
+                  id: generateId('hdr'),
+                  type: 'wifi',
+                  display: 'icon',
+                  visibility: 'always',
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <MdiIcon path={mdiPlus} size={13} />
+              Wi-Fi
+            </button>
+            <button
+              type="button"
+              disabled={isFull || hasDate}
+              onClick={() =>
+                addHeaderItem({
+                  id: generateId('hdr'),
+                  type: 'date',
+                  format: 'weekday_short',
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <MdiIcon path={mdiPlus} size={13} />
+              Date
+            </button>
+            <button
+              type="button"
+              disabled={isFull || hasClock}
+              onClick={() =>
+                addHeaderItem({
+                  id: generateId('hdr'),
+                  type: 'clock',
+                  format: '24h',
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <MdiIcon path={mdiPlus} size={13} />
+              Clock
+            </button>
+            <button
+              type="button"
+              disabled={isFull || hasSleep}
+              onClick={() =>
+                addHeaderItem({
+                  id: generateId('hdr'),
+                  type: 'sleep',
+                  icon: 'mdi:power-sleep',
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#191c24] px-2.5 py-1 text-[11px] font-medium text-[#f2f3f5] transition hover:border-white/25 hover:bg-[#222631] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <MdiIcon path={mdiPlus} size={13} />
+              Sleep
+            </button>
+          </div>
+
+          {resolvedHeader.items.length === 0 ? (
+            <div className="rounded-[18px] border border-dashed border-white/[0.12] bg-[#181b22]/55 p-4 text-center text-[11px] text-[#f2f3f5]/52">
+              No right-side items. Add a clock, Wi-Fi signal, sleep button, or pin a Home
+              Assistant entity above.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {resolvedHeader.items.map((item, idx) => (
+                <div
+                  key={item.id}
+                  data-header-inspector-item={item.id}
+                  className="space-y-3 rounded-[18px] border border-white/[0.08] bg-[#181b22]/85 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="stitch-mono text-[10px] uppercase tracking-[0.12em] text-[#f2f3f5]/78">
+                      {HEADER_ITEM_LABELS[item.type]}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        aria-label={`Move ${HEADER_ITEM_LABELS[item.type]} left`}
+                        onClick={() => moveHeaderItem(idx, -1)}
+                        className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.1] bg-[#191c24] text-[#f2f3f5]/75 transition hover:border-white/25 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <MdiIcon path={mdiChevronLeft} size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === resolvedHeader.items.length - 1}
+                        aria-label={`Move ${HEADER_ITEM_LABELS[item.type]} right`}
+                        onClick={() => moveHeaderItem(idx, 1)}
+                        className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.1] bg-[#191c24] text-[#f2f3f5]/75 transition hover:border-white/25 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <MdiIcon path={mdiChevronRight} size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${HEADER_ITEM_LABELS[item.type]}`}
+                        onClick={() => removeHeaderItem(item.id)}
+                        className="flex h-6 w-6 items-center justify-center rounded-full border border-rose-400/25 bg-rose-500/10 text-rose-200 transition hover:border-rose-400/50 hover:bg-rose-500/20"
+                      >
+                        <MdiIcon path={mdiTrashCanOutline} size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {item.type === 'clock' && (
+                    <div className="grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+                      {(
+                        [
+                          { value: '24h', label: '24h (14:30)' },
+                          { value: '12h', label: '12h (2:30 PM)' },
+                        ] as Array<{ value: HeaderClockFormat; label: string }>
+                      ).map((opt) => {
+                        const active = (item.format ?? '24h') === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              updateHeaderItem(item.id, (prev) =>
+                                prev.type === 'clock'
+                                  ? {
+                                      ...prev,
+                                      format: opt.value === '12h' ? '12h' : undefined,
+                                    }
+                                  : prev
+                              )
+                            }
+                            className={`rounded-full py-1.5 text-[11px] font-medium transition ${
+                              active
+                                ? 'bg-[#f2f3f5] text-[#07060c]'
+                                : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {item.type === 'date' && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label
+                          htmlFor={`header-date-format-${item.id}`}
+                          className="block text-[11px] text-[#f2f3f5]/60"
+                        >
+                          Date Format
+                        </label>
+                        <select
+                          id={`header-date-format-${item.id}`}
+                          value={item.format ?? 'weekday_short'}
+                          onChange={(event) => {
+                            const fmt = event.target.value as HeaderDateFormat;
+                            updateHeaderItem(item.id, (prev) =>
+                              prev.type === 'date'
+                                ? {
+                                    ...prev,
+                                    format: fmt === 'weekday_short' ? undefined : fmt,
+                                  }
+                                : prev
+                            );
+                          }}
+                          className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                        >
+                          <option value="weekday_short">Wed 09 Dec</option>
+                          <option value="month_day">Dec 09</option>
+                          <option value="numeric">09/12</option>
+                        </select>
+                      </div>
+                      <label className="flex cursor-pointer items-center justify-between text-xs text-[#f2f3f5]/82">
+                        <span>Show calendar icon</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.showIcon)}
+                          onChange={(event) =>
+                            updateHeaderItem(item.id, (prev) =>
+                              prev.type === 'date'
+                                ? { ...prev, showIcon: event.target.checked ? true : undefined }
+                                : prev
+                            )
+                          }
+                          className="h-4 w-4 accent-[#7c74ff]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {item.type === 'wifi' && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <span className="block text-[11px] text-[#f2f3f5]/60">Readout</span>
+                        <div className="mt-1 grid grid-cols-3 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+                          {(
+                            [
+                              { value: 'icon', label: 'Icon' },
+                              { value: 'percent', label: '%' },
+                              { value: 'dbm', label: 'dBm' },
+                            ] as Array<{ value: HeaderWifiDisplay; label: string }>
+                          ).map((opt) => {
+                            const active = (item.display ?? 'icon') === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  updateHeaderItem(item.id, (prev) =>
+                                    prev.type === 'wifi'
+                                      ? {
+                                          ...prev,
+                                          display: opt.value === 'icon' ? undefined : opt.value,
+                                        }
+                                      : prev
+                                  )
+                                }
+                                className={`rounded-full py-1 text-[11px] font-medium transition ${
+                                  active
+                                    ? 'bg-[#f2f3f5] text-[#07060c]'
+                                    : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] text-[#f2f3f5]/60">Visibility</span>
+                        <div className="mt-1 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+                          {(
+                            [
+                              { value: 'always', label: 'Always' },
+                              { value: 'weak', label: 'Weak / Offline' },
+                            ] as Array<{ value: HeaderWifiVisibility; label: string }>
+                          ).map((opt) => {
+                            const active = (item.visibility ?? 'always') === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  updateHeaderItem(item.id, (prev) =>
+                                    prev.type === 'wifi'
+                                      ? {
+                                          ...prev,
+                                          visibility: opt.value === 'weak' ? 'weak' : undefined,
+                                        }
+                                      : prev
+                                  )
+                                }
+                                className={`rounded-full py-1 text-[11px] font-medium transition ${
+                                  active
+                                    ? 'bg-[#f2f3f5] text-[#07060c]'
+                                    : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {item.type === 'sleep' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor={`header-sleep-icon-${item.id}`}
+                          className="block text-[11px] text-[#f2f3f5]/60"
+                        >
+                          MDI Icon
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHeaderIconPickerItemId((prev) =>
+                              prev === item.id ? null : item.id
+                            )
+                          }
+                          className="stitch-mono text-[10px] uppercase tracking-[0.1em] text-[#a5a0ff] transition hover:text-white"
+                        >
+                          {headerIconPickerItemId === item.id ? 'Hide Picker' : 'Browse Icons'}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.1] bg-[#191c24] text-[#f2f3f5]">
+                          <MdiIcon
+                            path={resolveMdiPath(item.icon || 'mdi:power-sleep')}
+                            size={16}
+                          />
+                        </div>
+                        <input
+                          id={`header-sleep-icon-${item.id}`}
+                          type="text"
+                          value={item.icon ?? 'mdi:power-sleep'}
+                          onChange={(event) =>
+                            updateHeaderItem(item.id, (prev) =>
+                              prev.type === 'sleep'
+                                ? { ...prev, icon: event.target.value }
+                                : prev
+                            )
+                          }
+                          onBlur={(event) => {
+                            if (!event.target.value.trim()) {
+                              updateHeaderItem(item.id, (prev) =>
+                                prev.type === 'sleep' ? { ...prev, icon: 'mdi:power-sleep' } : prev
+                              );
+                            }
+                          }}
+                          className="stitch-mono w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                        />
+                      </div>
+                      {headerIconPickerItemId === item.id && (
+                        <div className="grid max-h-36 grid-cols-6 gap-1.5 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#191c24] p-2">
+                          {CURATED_MDI_ICONS.map((entry) => (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              title={`${entry.label} (${entry.id})`}
+                              aria-label={entry.label}
+                              onClick={() => {
+                                updateHeaderItem(item.id, (prev) =>
+                                  prev.type === 'sleep' ? { ...prev, icon: entry.id } : prev
+                                );
+                                setHeaderIconPickerItemId(null);
+                              }}
+                              className="flex h-8 items-center justify-center rounded-xl border border-white/[0.07] bg-[#0b0c10] text-[#f2f3f5]/75 transition hover:border-white/20 hover:text-white"
+                            >
+                              <MdiIcon path={entry.path} size={16} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-[10px] leading-relaxed text-[#f2f3f5]/48">
+                        Turns off the backlight and pauses LVGL on tap. Tap anywhere on the screen
+                        to wake.
+                      </p>
+                    </div>
+                  )}
+
+                  {item.type === 'entity' && (() => {
+                    const domain = extractEntityDomain(item.entityId);
+                    const display = item.display ?? 'icon_value';
+                    const showsValue = display === 'icon_value' || display === 'value';
+                    const showsTimestamp =
+                      display === 'icon_timestamp' || display === 'timestamp';
+                    const allowedActions = getAllowedHeaderTapActions(item.entityId);
+                    const currentAction = normalizeHeaderEntityTapAction(
+                      item.entityId,
+                      item.tapAction
+                    );
+
+                    return (
+                      <div className="space-y-2.5">
+                        <div>
+                          <label
+                            htmlFor={`header-entity-id-${item.id}`}
+                            className="block text-[11px] text-[#f2f3f5]/60"
+                          >
+                            Entity ID
+                          </label>
+                          <input
+                            id={`header-entity-id-${item.id}`}
+                            type="text"
+                            list="mock-ha-entities-datalist"
+                            value={item.entityId ?? ''}
+                            placeholder="e.g. sensor.living_room_temperature"
+                            onChange={(event) => {
+                              const nextEntityId = event.target.value;
+                              const matched = catalogEntities.find(
+                                (entity) => entity.entityId === nextEntityId.trim()
+                              );
+                              updateHeaderItem(item.id, (prev) => {
+                                if (prev.type !== 'entity') {
+                                  return prev;
+                                }
+                                if (!matched) {
+                                  return {
+                                    ...prev,
+                                    entityId: nextEntityId || undefined,
+                                    tapAction: normalizeHeaderEntityTapAction(
+                                      nextEntityId,
+                                      prev.tapAction
+                                    ),
+                                  };
+                                }
+                                const nextDefault = createHeaderEntityItem(matched);
+                                return {
+                                  ...prev,
+                                  entityId: nextEntityId,
+                                  icon: matched.icon,
+                                  unit:
+                                    matched.domain === 'sensor'
+                                      ? matched.attributes.unitOfMeasurement
+                                      : undefined,
+                                  deviceClass: matched.attributes.deviceClass,
+                                  tapAction: nextDefault.tapAction,
+                                };
+                              });
+                            }}
+                            className="stitch-mono mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] placeholder-[#f2f3f5]/35 outline-none transition focus:border-[#7c74ff]"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <label
+                              htmlFor={`header-entity-icon-${item.id}`}
+                              className="block text-[11px] text-[#f2f3f5]/60"
+                            >
+                              MDI Icon
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHeaderIconPickerItemId((prev) =>
+                                  prev === item.id ? null : item.id
+                                )
+                              }
+                              className="stitch-mono text-[10px] uppercase tracking-[0.1em] text-[#a5a0ff] transition hover:text-white"
+                            >
+                              {headerIconPickerItemId === item.id ? 'Hide Picker' : 'Browse Icons'}
+                            </button>
+                          </div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.1] bg-[#191c24] text-[#f2f3f5]">
+                              <MdiIcon
+                                path={resolveMdiPath(item.icon || 'mdi:circle-outline')}
+                                size={16}
+                              />
+                            </div>
+                            <input
+                              id={`header-entity-icon-${item.id}`}
+                              type="text"
+                              value={item.icon ?? ''}
+                              placeholder="mdi:thermometer"
+                              onChange={(event) =>
+                                updateHeaderItem(item.id, (prev) =>
+                                  prev.type === 'entity'
+                                    ? { ...prev, icon: event.target.value }
+                                    : prev
+                                )
+                              }
+                              className="stitch-mono w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                            />
+                          </div>
+                          {headerIconPickerItemId === item.id && (
+                            <div className="mt-2 grid max-h-36 grid-cols-6 gap-1.5 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#191c24] p-2">
+                              {CURATED_MDI_ICONS.map((entry) => (
+                                <button
+                                  key={entry.id}
+                                  type="button"
+                                  title={`${entry.label} (${entry.id})`}
+                                  aria-label={entry.label}
+                                  onClick={() => {
+                                    updateHeaderItem(item.id, (prev) =>
+                                      prev.type === 'entity' ? { ...prev, icon: entry.id } : prev
+                                    );
+                                    setHeaderIconPickerItemId(null);
+                                  }}
+                                  className="flex h-8 items-center justify-center rounded-xl border border-white/[0.07] bg-[#0b0c10] text-[#f2f3f5]/75 transition hover:border-white/20 hover:text-white"
+                                >
+                                  <MdiIcon path={entry.path} size={16} />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`header-entity-display-${item.id}`}
+                            className="block text-[11px] text-[#f2f3f5]/60"
+                          >
+                            Chip Display
+                          </label>
+                          <select
+                            id={`header-entity-display-${item.id}`}
+                            value={display}
+                            onChange={(event) => {
+                              const nextDisplay = event.target.value as HeaderEntityDisplay;
+                              updateHeaderItem(item.id, (prev) =>
+                                prev.type === 'entity'
+                                  ? {
+                                      ...prev,
+                                      display:
+                                        nextDisplay === 'icon_value' ? undefined : nextDisplay,
+                                    }
+                                  : prev
+                              );
+                            }}
+                            className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                          >
+                            <option value="icon_value">Icon + Value</option>
+                            <option value="value">Value only</option>
+                            <option value="icon">Icon only</option>
+                            <option value="icon_timestamp">Icon + Timestamp</option>
+                            <option value="timestamp">Timestamp only</option>
+                          </select>
+                        </div>
+
+                        {showsValue && domain === 'sensor' && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor={`header-entity-unit-${item.id}`}
+                                className="block text-[11px] text-[#f2f3f5]/60"
+                              >
+                                Unit
+                              </label>
+                              <input
+                                id={`header-entity-unit-${item.id}`}
+                                type="text"
+                                value={item.unit ?? ''}
+                                placeholder="°C, %, W"
+                                onChange={(event) =>
+                                  updateHeaderItem(item.id, (prev) =>
+                                    prev.type === 'entity'
+                                      ? { ...prev, unit: event.target.value || undefined }
+                                      : prev
+                                  )
+                                }
+                                className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor={`header-entity-decimals-${item.id}`}
+                                className="block text-[11px] text-[#f2f3f5]/60"
+                              >
+                                Decimals
+                              </label>
+                              <select
+                                id={`header-entity-decimals-${item.id}`}
+                                value={
+                                  typeof item.decimals === 'number'
+                                    ? String(item.decimals)
+                                    : ''
+                                }
+                                onChange={(event) => {
+                                  const raw = event.target.value;
+                                  const decimals =
+                                    raw === '' ? undefined : Number.parseInt(raw, 10);
+                                  updateHeaderItem(item.id, (prev) =>
+                                    prev.type === 'entity' ? { ...prev, decimals } : prev
+                                  );
+                                }}
+                                className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                              >
+                                <option value="">Auto</option>
+                                <option value="0">0</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                              </select>
+                            </div>
+                          </div>
+                        )}
+
+                        {showsTimestamp && (
+                          <div className="space-y-2">
+                            <div>
+                              <label
+                                htmlFor={`header-entity-ts-field-${item.id}`}
+                                className="block text-[11px] text-[#f2f3f5]/60"
+                              >
+                                Timestamp Field
+                              </label>
+                              <select
+                                id={`header-entity-ts-field-${item.id}`}
+                                value={item.timestampField ?? 'last_changed'}
+                                onChange={(event) => {
+                                  const field = event.target.value as EntityTimestampField;
+                                  updateHeaderItem(item.id, (prev) =>
+                                    prev.type === 'entity'
+                                      ? {
+                                          ...prev,
+                                          timestampField:
+                                            field === 'last_changed' ? undefined : field,
+                                        }
+                                      : prev
+                                  );
+                                }}
+                                className="mt-1 w-full rounded-xl border border-white/[0.1] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+                              >
+                                <option value="last_changed">Last changed</option>
+                                <option value="last_updated">Last updated</option>
+                                <option value="last_reported">Last reported</option>
+                              </select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5">
+                              {(
+                                [
+                                  { value: 'relative', label: 'Relative' },
+                                  { value: 'clock', label: 'Clock' },
+                                ] as Array<{ value: TimestampFormat; label: string }>
+                              ).map((opt) => {
+                                const active = (item.timestampFormat ?? 'relative') === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      updateHeaderItem(item.id, (prev) =>
+                                        prev.type === 'entity'
+                                          ? {
+                                              ...prev,
+                                              timestampFormat:
+                                                opt.value === 'clock' ? 'clock' : undefined,
+                                            }
+                                          : prev
+                                      )
+                                    }
+                                    className={`rounded-full py-1 text-[11px] font-medium transition ${
+                                      active
+                                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {allowedActions.length > 1 && (
+                          <div>
+                            <span className="block text-[11px] text-[#f2f3f5]/60">Tap Action</span>
+                            <div
+                              className={`mt-1 grid gap-1 rounded-full border border-white/[0.09] bg-[#0b0c10] p-0.5 ${
+                                allowedActions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                              }`}
+                            >
+                              {allowedActions.map((opt) => {
+                                const active = currentAction === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      updateHeaderItem(item.id, (prev) =>
+                                        prev.type === 'entity'
+                                          ? {
+                                              ...prev,
+                                              tapAction:
+                                                opt.value === 'none'
+                                                  ? undefined
+                                                  : (opt.value as HeaderEntityTapAction),
+                                            }
+                                          : prev
+                                      )
+                                    }
+                                    className={`rounded-full py-1 text-[11px] font-medium transition ${
+                                      active
+                                        ? 'bg-[#f2f3f5] text-[#07060c]'
+                                        : 'text-[#f2f3f5]/60 hover:text-[#f2f3f5]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <aside className="flex w-96 shrink-0 flex-col rounded-[22px] border border-white/[0.09] bg-[#12141a]">
       {/* Tabs */}
@@ -1594,9 +2531,18 @@ export function RightSidebar({
 
       {/* Tab Body */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <datalist id="mock-ha-entities-datalist">
+          {catalogEntities.map((entity) => (
+            <option key={entity.entityId} value={entity.entityId}>
+              {entity.friendlyName}
+            </option>
+          ))}
+        </datalist>
         {activeTab === 'inspector' ? (
           selectedTile ? (
             renderTileInspector(selectedTile)
+          ) : isHeaderSelected && project.showHeader ? (
+            renderHeaderInspector()
           ) : (
             renderProjectSettings()
           )

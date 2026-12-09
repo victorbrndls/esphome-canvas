@@ -104,6 +104,36 @@ export function createShowcaseRoomProject(theme: ThemeMode = 'dark'): CanvasProj
       rows: 4,
     },
     showHeader: true,
+    header: {
+      titleMode: 'project',
+      apiStatusMode: 'dot',
+      items: [
+        {
+          id: 'hdr-room-temp',
+          type: 'entity',
+          entityId: 'sensor.living_room_temperature',
+          icon: 'mdi:thermometer',
+          unit: '°C',
+          display: 'icon_value',
+        },
+        {
+          id: 'hdr-wifi',
+          type: 'wifi',
+          display: 'icon',
+          visibility: 'always',
+        },
+        {
+          id: 'hdr-clock',
+          type: 'clock',
+          format: '24h',
+        },
+        {
+          id: 'hdr-sleep',
+          type: 'sleep',
+          icon: 'mdi:power-sleep',
+        },
+      ],
+    },
     theme,
     sleepTimeoutSeconds: 120,
     apiEncryptionMode: 'inline',

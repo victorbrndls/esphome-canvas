@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSampleRoomProject } from '../data/sampleProjects';
-import { createNewProject, validateProjectData } from '../types/project';
+import { CanvasProject, createNewProject, validateProjectData } from '../types/project';
 import { isValidBase64NoiseKey } from '../utils/encryptionKey';
 import {
   STORAGE_KEY,
@@ -376,5 +376,49 @@ describe('projectStorage & schema validation', () => {
         subnet: '255.255.255.0',
       });
     }
+  });
+
+  it('sanitizes header config (4-item cap, singleton deduplication, credential stripping) and deep-clones on duplicate', () => {
+    const project = createNewProject({
+      name: 'Header Test',
+      deviceName: 'header-test',
+      header: {
+        titleMode: 'custom',
+        customTitle: 'Patio',
+        apiStatusMode: 'warn_offline',
+        items: [
+          {
+            id: 'hdr-temp',
+            type: 'entity',
+            entityId: 'sensor.living_room_temperature',
+            icon: 'mdi:thermometer',
+            unit: '°C',
+            haToken: 'secret-should-strip',
+          } as unknown as NonNullable<CanvasProject['header']>['items'][number],
+          { id: 'hdr-wifi-1', type: 'wifi', display: 'percent', visibility: 'weak' },
+          { id: 'hdr-wifi-dup', type: 'wifi', display: 'dbm' },
+          { id: 'hdr-clock-1', type: 'clock', format: '12h' },
+          { id: 'hdr-date-1', type: 'date', format: 'month_day', showIcon: true },
+          { id: 'hdr-sleep-1', type: 'sleep', icon: 'mdi:power-sleep' },
+        ],
+      },
+    });
+
+    // 2nd wifi deduplicated, then 5th item (sleep) sliced at MAX_HEADER_ITEMS = 4
+    expect(project.header?.items).toHaveLength(4);
+    expect(project.header?.items.map((item) => item.type)).toEqual([
+      'entity',
+      'wifi',
+      'clock',
+      'date',
+    ]);
+    expect(JSON.stringify(project)).not.toContain('secret-should-strip');
+
+    const saved = saveProject(project);
+    const copy = duplicateProject(saved.id);
+    expect(copy).not.toBeNull();
+    expect(copy!.header).toEqual(saved.header);
+    expect(copy!.header).not.toBe(saved.header);
+    expect(copy!.header!.items[0]).not.toBe(saved.header!.items[0]);
   });
 });

@@ -11,14 +11,14 @@ import { createShowcaseRoomProject } from '../data/sampleProjects';
 import { usePanelSimulation } from '../hooks/usePanelSimulation';
 import {
   GEOMETRY_TOKENS,
-  INTER_FONT_TOKENS,
   THEME_PALETTES,
   computeCanvasGeometry,
-  fontTokenToCss,
 } from '../tokens/designTokens';
 import { ThemeMode } from '../types/project';
+import { resolveHeaderConfig } from '../utils/headerHelpers';
 import { MdiIcon } from './MdiIcon';
 import { DimmerModal } from './editor/DimmerModal';
+import { PanelHeader } from './editor/PanelHeader';
 import { TileCard } from './editor/TileCard';
 
 interface InteractiveHeroPanelProps {
@@ -49,6 +49,7 @@ export function InteractiveHeroPanel({
 
   const simulation = usePanelSimulation({
     tiles,
+    headerItems: project.showHeader ? resolveHeaderConfig(project).items : [],
     entitiesById,
   });
 
@@ -186,42 +187,15 @@ export function InteractiveHeroPanel({
               className="relative flex flex-col overflow-hidden transition-colors"
             >
               {/* Slim Hardware Top Header */}
-              <header
-                style={{
-                  height: geometry.headerHeight,
-                  paddingInline: GEOMETRY_TOKENS.headerPadXPx,
-                  backgroundColor: palette.headerBg,
-                  borderBottom: `${GEOMETRY_TOKENS.headerBorderBottomPx}px solid ${palette.headerBorder}`,
-                  color: palette.headerText,
-                }}
-                className="flex shrink-0 items-center justify-between"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="shrink-0 rounded-full"
-                    style={{
-                      width: GEOMETRY_TOKENS.headerStatusDotPx,
-                      height: GEOMETRY_TOKENS.headerStatusDotPx,
-                      backgroundColor: palette.statusOnline,
-                    }}
-                  />
-                  <span
-                    className="truncate"
-                    style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}
-                  >
-                    {project.name}
-                  </span>
-                </div>
-                <span
-                  className="font-mono"
-                  style={{
-                    ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
-                    color: palette.headerMutedText,
-                  }}
-                >
-                  14:30
-                </span>
-              </header>
+              {project.showHeader && (
+                <PanelHeader
+                  project={project}
+                  panelTheme={panelTheme}
+                  mode="simulate"
+                  entitiesById={entitiesById}
+                  simulation={simulation}
+                />
+              )}
 
               {/* 4x4 Interactive Tile Grid */}
               <div
@@ -293,6 +267,22 @@ export function InteractiveHeroPanel({
                   }
                   onClose={simulation.closeDimmerModal}
                 />
+              )}
+
+              {/* Simulated Backlight-Off Screen Sleep Veil (Tap to Wake) */}
+              {simulation.isSleeping && (
+                <button
+                  type="button"
+                  data-testid="hero-sleep-veil"
+                  aria-label="Screen asleep — tap to wake"
+                  onClick={simulation.wakePanel}
+                  className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-[#050608]/92 text-center transition-opacity"
+                >
+                  <span className="stitch-mono text-[11px] uppercase tracking-[0.14em] text-white/55">
+                    Backlight Off
+                  </span>
+                  <span className="text-xs text-white/40">Tap screen to wake</span>
+                </button>
               )}
             </div>
           </div>

@@ -9,7 +9,13 @@ import {
 } from '@mdi/js';
 import { getBoardPreset } from '../../data/boards';
 import { HaCatalogEntity, findMockEntity } from '../../data/mockEntities';
-import { CanvasMode, getSimBindingKey, usePanelSimulation } from '../../hooks/usePanelSimulation';
+import {
+  CanvasMode,
+  SimWifiPreset,
+  getSimBindingKey,
+  getSimHeaderBindingKey,
+  usePanelSimulation,
+} from '../../hooks/usePanelSimulation';
 import {
   GEOMETRY_TOKENS,
   INTER_FONT_TOKENS,
@@ -19,12 +25,14 @@ import {
 } from '../../tokens/designTokens';
 import { CanvasProject, ThemeMode, TileInstance } from '../../types/project';
 import { GridRect, canPlaceTile } from '../../utils/gridLayout';
+import { resolveHeaderConfig } from '../../utils/headerHelpers';
 import {
   resolveCatalogDropSpan,
   resolveEntityTileBlueprint,
 } from '../../utils/tileCatalog';
 import { MdiIcon } from '../MdiIcon';
 import { DimmerModal } from './DimmerModal';
+import { PanelHeader } from './PanelHeader';
 import { TileCard } from './TileCard';
 import { CanvasDragItem, DRAG_MIME_TYPE, isCanvasDragItem } from './dragTypes';
 
@@ -33,6 +41,7 @@ interface CanvasStageProps {
   tiles: TileInstance[];
   entitiesById: ReadonlyMap<string, HaCatalogEntity>;
   selectedTileId: string | null;
+  isHeaderSelected?: boolean;
   theme: ThemeMode;
   mode?: CanvasMode;
   isLiveStreamActive?: boolean;
@@ -40,9 +49,11 @@ interface CanvasStageProps {
   onModeChange?: (mode: CanvasMode) => void;
   onThemeChange: (theme: ThemeMode) => void;
   onSelectTile: (tileId: string | null) => void;
+  onSelectHeader?: () => void;
   onStartDragTile: (dragItem: CanvasDragItem) => void;
   onEndDrag: () => void;
   onDropCatalogItem: (item: CanvasDragItem, cell: { col: number; row: number }) => void;
+  onDropCatalogEntityOnHeader?: (entityId: string) => void;
   onMoveTile: (tileId: string, col: number, row: number) => void;
 }
 
@@ -98,6 +109,7 @@ export function CanvasStage({
   tiles,
   entitiesById,
   selectedTileId,
+  isHeaderSelected = false,
   theme,
   mode: controlledMode,
   isLiveStreamActive = false,
@@ -105,9 +117,11 @@ export function CanvasStage({
   onModeChange,
   onThemeChange,
   onSelectTile,
+  onSelectHeader,
   onStartDragTile,
   onEndDrag,
   onDropCatalogItem,
+  onDropCatalogEntityOnHeader,
   onMoveTile,
 }: CanvasStageProps) {
   const board = getBoardPreset(project.boardId);
@@ -129,6 +143,9 @@ export function CanvasStage({
   const isDark = theme === 'dark';
   const isSimulate = mode === 'simulate';
   const palette = THEME_PALETTES[theme];
+  const headerConfig = useMemo(() => resolveHeaderConfig(project), [project]);
+  const hasWifiHeaderItem =
+    project.showHeader && headerConfig.items.some((item) => item.type === 'wifi');
   const geometry = useMemo(
     () => computeCanvasGeometry(board, project.grid, project.showHeader),
     [board, project.grid, project.showHeader]
@@ -168,6 +185,7 @@ export function CanvasStage({
 
   const simulation = usePanelSimulation({
     tiles,
+    headerItems: project.showHeader ? headerConfig.items : [],
     entitiesById,
   });
 
@@ -182,8 +200,27 @@ export function CanvasStage({
       seen.add(key);
       options.push({ key, label: tile.label });
     }
+    if (project.showHeader) {
+      for (const item of headerConfig.items) {
+        if (item.type !== 'entity') {
+          continue;
+        }
+        const key = getSimHeaderBindingKey(item);
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        const entity =
+          (item.entityId ? entitiesById.get(item.entityId) : undefined) ??
+          findMockEntity(item.entityId);
+        options.push({
+          key,
+          label: `Header: ${entity?.friendlyName || item.entityId || 'Entity'}`,
+        });
+      }
+    }
     return options;
-  }, [tiles]);
+  }, [entitiesById, headerConfig.items, project.showHeader, tiles]);
 
   const activeModalTile = isSimulate && simulation.activeDimmerModalTileId
     ? tiles.find((tile) => tile.id === simulation.activeDimmerModalTileId) ?? null
@@ -382,6 +419,7 @@ export function CanvasStage({
               aria-pressed={!isSimulate}
               onClick={() => {
                 simulation.closeDimmerModal();
+                simulation.wakePanel();
                 setMode('edit');
               }}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
@@ -471,6 +509,27 @@ export function CanvasStage({
             </select>
           </div>
 
+          {hasWifiHeaderItem && (
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="sim-wifi-select" className="text-[11px] font-medium text-[#f2f3f5]/80">
+                Wi-Fi:
+              </label>
+              <select
+                id="sim-wifi-select"
+                aria-label="Simulate Wi-Fi signal"
+                value={simulation.simWifiPreset}
+                onChange={(event) =>
+                  simulation.setSimWifiPreset(event.target.value as SimWifiPreset)
+                }
+                className="rounded-full border border-white/[0.12] bg-[#0b0c10] px-2.5 py-1 text-[11px] text-[#f2f3f5] outline-none transition focus:border-[#7c74ff]"
+              >
+                <option value="strong">Strong (-52 dBm)</option>
+                <option value="weak">Weak (-78 dBm)</option>
+                <option value="offline">Offline</option>
+              </select>
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
             {isLiveStreamActive && (
               <span
@@ -536,44 +595,18 @@ export function CanvasStage({
             >
           {/* Optional Slim Top Header */}
           {project.showHeader && (
-            <header
-              onClick={() => {
-                if (!isSimulate) {
-                  onSelectTile(null);
-                }
-              }}
-              style={{
-                height: geometry.headerHeight,
-                paddingInline: GEOMETRY_TOKENS.headerPadXPx,
-                backgroundColor: palette.headerBg,
-                borderBottom: `${GEOMETRY_TOKENS.headerBorderBottomPx}px solid ${palette.headerBorder}`,
-                color: palette.headerText,
-              }}
-              className="flex shrink-0 items-center justify-between"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className="shrink-0 rounded-full"
-                  style={{
-                    width: GEOMETRY_TOKENS.headerStatusDotPx,
-                    height: GEOMETRY_TOKENS.headerStatusDotPx,
-                    backgroundColor: palette.statusOnline,
-                  }}
-                />
-                <span className="truncate" style={fontTokenToCss(INTER_FONT_TOKENS.labelWide)}>
-                  {project.name}
-                </span>
-              </div>
-              <span
-                className="font-mono"
-                style={{
-                  ...fontTokenToCss(INTER_FONT_TOKENS.labelCompact),
-                  color: palette.headerMutedText,
-                }}
-              >
-                14:30
-              </span>
-            </header>
+            <PanelHeader
+              project={project}
+              panelTheme={theme}
+              mode={mode}
+              entitiesById={entitiesById}
+              simulation={simulation}
+              isSelected={isHeaderSelected}
+              activeDrag={activeDrag}
+              onSelectHeader={onSelectHeader}
+              onDropCatalogEntity={onDropCatalogEntityOnHeader}
+              onEndDrag={onEndDrag}
+            />
           )}
 
           {/* Snap-to-Grid Canvas Surface (Exact Integer Pixel Tracks) */}
@@ -698,6 +731,22 @@ export function CanvasStage({
               }
               onClose={simulation.closeDimmerModal}
             />
+          )}
+
+          {/* Simulated Backlight-Off Screen Sleep Veil (Tap to Wake) */}
+          {isSimulate && simulation.isSleeping && (
+            <button
+              type="button"
+              data-testid="panel-sleep-veil"
+              aria-label="Screen asleep — tap to wake"
+              onClick={simulation.wakePanel}
+              className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-[#050608]/92 text-center transition-opacity"
+            >
+              <span className="stitch-mono text-[11px] uppercase tracking-[0.14em] text-white/55">
+                Backlight Off
+              </span>
+              <span className="text-xs text-white/40">Tap screen to wake</span>
+            </button>
           )}
             </div>
           </div>

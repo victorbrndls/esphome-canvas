@@ -252,4 +252,48 @@ describe('CanvasEditor drag-and-drop placement', () => {
     expect(movedTile.style.gridColumn).toBe('2 / span 2');
     expect(movedTile.style.gridRow).toBe('1 / span 1');
   });
+
+  it('opens the Header Inspector on header click and pins a catalog entity dropped onto the header bar', async () => {
+    await act(async () => {
+      root.render(<EditorHarness />);
+    });
+
+    const headerEl = container.querySelector<HTMLElement>('[data-testid="panel-header"]')!;
+    await act(async () => {
+      headerEl.click();
+    });
+
+    expect(headerEl.getAttribute('data-header-selected')).toBe('true');
+    expect(container.textContent).toContain('Top Header Bar');
+    expect(container.textContent).toContain('1 / 4 right-side items');
+
+    const tempCard = Array.from(container.querySelectorAll<HTMLElement>('[draggable="true"]')).find(
+      (el) => el.textContent?.includes('Temperature')
+    )!;
+    const dataTransfer = createMockDataTransfer();
+
+    await act(async () => {
+      dispatchDragEvent(tempCard, 'dragstart', dataTransfer);
+    });
+
+    let dragOverEvent!: Event;
+    await act(async () => {
+      dragOverEvent = dispatchDragEvent(headerEl, 'dragover', dataTransfer);
+    });
+    expect(dragOverEvent.defaultPrevented).toBe(true);
+    expect(dataTransfer.dropEffect).toBe('copy');
+
+    await act(async () => {
+      dispatchDragEvent(headerEl, 'drop', dataTransfer);
+      dispatchDragEvent(tempCard, 'dragend', dataTransfer);
+    });
+
+    expect(container.textContent).toContain('2 / 4 right-side items');
+    expect(headerEl.textContent).toContain('22.4°C');
+    // Inserted before trailing clock
+    const headerItems = Array.from(
+      headerEl.querySelectorAll<HTMLElement>('[data-header-item-type]')
+    ).map((el) => el.getAttribute('data-header-item-type'));
+    expect(headerItems).toEqual(['entity', 'clock']);
+  });
 });
