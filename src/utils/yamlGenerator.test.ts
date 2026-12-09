@@ -94,6 +94,26 @@ function assertValidYamlStructure(yaml: string): void {
       expect(next).not.toMatch(/^\s*(?:min_value|max_value):/);
     }
   }
+
+  // FLEX containers with flex_align_cross: CENTER must also center tracks in LVGL 8
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(/^(\s*)type:\s+FLEX\s*$/);
+    if (!match) continue;
+    const keyIndent = match[1].length;
+    const blockLines: string[] = [];
+    for (let j = i; j < lines.length; j += 1) {
+      const next = lines[j];
+      if (!next.trim()) continue;
+      const indent = next.match(/^( *)/)?.[1].length ?? 0;
+      if (indent < keyIndent) break;
+      if (indent === keyIndent) {
+        blockLines.push(next.trim());
+      }
+    }
+    if (blockLines.includes('flex_align_cross: CENTER')) {
+      expect(blockLines).toContain('flex_align_track: CENTER');
+    }
+  }
 }
 
 describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
@@ -836,11 +856,14 @@ describe('generatePanelYaml compilable ESPHome + LVGL output', () => {
     // FLEX header row + custom title + warn_offline API indicator
     expect(yaml).toContain('type: FLEX');
     expect(yaml).toContain('flex_flow: ROW');
+    expect(yaml).toContain('flex_align_cross: CENTER\n              flex_align_track: CENTER');
     expect(yaml).toContain('text: "Lounge"');
     expect(yaml).toContain('pad_top: 0\n      pad_bottom: 0');
     expect(yaml).toContain('id: style_subpill');
+    expect(yaml).toMatch(/id: style_subpill[\s\S]*?outline_width: 0\n      shadow_width: 0/);
     expect(yaml).toContain('pad_all: 0');
     expect(yaml).toMatch(/id: header_wifi_box[\s\S]*?pad_all: 0/);
+    expect(yaml).toMatch(/id: header_wifi_box[\s\S]*?flex_align_track: CENTER/);
     expect(yaml).toContain('on_client_connected:\n    - lvgl.widget.hide: header_api_warn');
     expect(yaml).toContain('on_client_disconnected:\n    - lvgl.widget.show: header_api_warn');
     expect(yaml).not.toContain('id: header_status_dot');
