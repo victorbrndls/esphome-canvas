@@ -523,7 +523,7 @@ describe('CatalogSidebar live HA connection controls', () => {
     expect(container.textContent).not.toContain('Plug (A) Identify');
   });
 
-  it('imports an Entity Snapshot from the connection picker modal, persists it, shows HACS TODO tab, and disconnects back to mock', async () => {
+  it('imports an Entity Snapshot from the connection picker modal, persists it, shows HACS planned tab, and disconnects back to mock', async () => {
     await act(async () => {
       root.render(<SidebarHarness />);
     });
@@ -542,7 +542,8 @@ describe('CatalogSidebar live HA connection controls', () => {
     await act(async () => {
       findButtonByText(dialog, 'HACS').click();
     });
-    expect(dialog.textContent).toContain('TODO · COMING SOON');
+    expect(dialog.textContent).toContain('HACS CUSTOM PANEL');
+    expect(dialog.textContent).not.toContain('TODO');
     expect(dialog.textContent).toContain('Run ESPHome Canvas directly inside Home Assistant');
 
     // Jump to Entity Snapshot via the HACS shortcut button

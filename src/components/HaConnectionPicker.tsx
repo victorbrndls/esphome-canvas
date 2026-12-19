@@ -555,8 +555,7 @@ export function HaConnectionPicker({
         </div>
       )}
 
-      {/* Tab 3: HACS / Inside Home Assistant (PLANNED / TODO) */}
-      {/* TODO(hacs): Implement same-origin HACS / Home Assistant custom panel integration so entities load automatically via HA frontend/auth context. */}
+      {/* Tab 3: HACS / Inside Home Assistant (Planned) */}
       {method === 'hacs' && (
         <div role="tabpanel" aria-label="HACS" className="space-y-3.5">
           <div className={`${cardClass} space-y-3`}>
@@ -566,7 +565,7 @@ export function HaConnectionPicker({
                   isLight ? 'text-[#07060c]/65' : 'text-[#f2f3f5]/60'
                 }`}
               >
-                PLANNED INTEGRATION · HACS CUSTOM PANEL
+                HACS CUSTOM PANEL
               </span>
               <span
                 className={`stitch-mono rounded-full px-2.5 py-0.5 text-[10px] uppercase tracking-[0.1em] ${
@@ -575,7 +574,7 @@ export function HaConnectionPicker({
                     : 'border border-white/15 bg-[#0b0c10] text-[#f2f3f5]/80'
                 }`}
               >
-                TODO · COMING SOON
+                PLANNED
               </span>
             </div>
 

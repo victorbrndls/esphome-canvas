@@ -72,44 +72,65 @@ const TILE_CAPABILITIES = [
   {
     eyebrow: 'TOGGLE · 1×1 / 2×1 / 2×2',
     title: 'Lights & switches',
-    domains: 'light · switch · input_boolean',
+    domains: 'light · switch · input_boolean · automation',
     detail:
       'Tap to switch on or off. Stays in sync with Home Assistant.',
   },
   {
     eyebrow: 'DIMMER · TAP OR 400MS HOLD',
-    title: 'Dimmable lights',
-    domains: 'light (brightness)',
+    title: 'Dimmable & color lights',
+    domains: 'light (brightness · kelvin · rgb)',
     detail:
-      '1×1 tiles toggle on tap and open brightness presets on hold. Wider tiles add an inline slider.',
+      '1×1 tiles toggle on tap and open brightness, Kelvin, and RGB controls on hold. Wider tiles add an inline slider.',
   },
   {
-    eyebrow: 'COVER · 2×1 / 2×2',
-    title: 'Blinds & curtains',
+    eyebrow: 'COVER · 1×1 / 2×1 / 2×2',
+    title: 'Blinds, curtains & garages',
     domains: 'cover',
     detail:
-      'Open, Stop, and Close buttons, plus a 0–100% slider when the cover reports position.',
+      'Open, Stop, and Close buttons with a 0–100% slider when supported, plus hold or 4-digit PIN safety on garage doors.',
   },
   {
-    eyebrow: 'SENSOR · 1×1 / 2×1',
+    eyebrow: 'CLIMATE · 1×1 / 2×1 / 2×2',
+    title: 'Thermostats & HVAC',
+    domains: 'climate',
+    detail:
+      '1×1 tiles open a thermostat modal. Wider tiles add setpoint steppers, HVAC mode buttons, and a 2×2 arc dial.',
+  },
+  {
+    eyebrow: 'FAN · 1×1 / 2×1 / 2×2',
+    title: 'Ceiling & room fans',
+    domains: 'fan',
+    detail:
+      'Tap to toggle power, drag the inline speed slider on wider tiles, and switch oscillation or preset modes.',
+  },
+  {
+    eyebrow: 'LOCK · HOLD OR PIN SAFETY',
+    title: 'Door locks',
+    domains: 'lock',
+    detail:
+      'Shows locked, unlocked, or jammed state with hold-to-confirm or 4-digit PIN keypad protection.',
+  },
+  {
+    eyebrow: 'MEDIA · 1×1 / 2×1 / 2×2',
+    title: 'Speakers & media players',
+    domains: 'media_player',
+    detail:
+      '1×1 tiles toggle play or pause. 2×1 adds transport buttons, and 2×2 adds mute and an inline volume slider.',
+  },
+  {
+    eyebrow: 'SENSOR · GAUGES & ALERTS',
     title: 'Readings & contacts',
     domains: 'sensor · binary_sensor',
     detail:
-      'Large values readable across the room, with a clear offline state when an entity disconnects.',
+      'Large values across the room with bar or arc gauges, warning thresholds, active alert highlights, and timestamps.',
   },
   {
-    eyebrow: 'ACTION · 1×1 / 2×1',
-    title: 'Scenes & scripts',
-    domains: 'scene · script · button · automation',
+    eyebrow: 'ACTION & PAGES · UP TO 8 PAGES',
+    title: 'Scenes, scripts & navigation',
+    domains: 'scene · script · button · page_nav',
     detail:
-      'One-tap triggers for scenes, scripts, and buttons with brief on-screen confirmation.',
-  },
-  {
-    eyebrow: 'SHARED TOKENS · 1:1 PARITY',
-    title: 'Built for the real panel',
-    domains: 'Inter + Material Design Icons',
-    detail:
-      'Pixel-exact grid tracks, bundled fonts, and idle screen sleep with tap-to-wake.',
+      'One-tap triggers with press confirmation, plus page tiles, header controls, and horizontal swipe across pages.',
   },
 ] as const;
 
@@ -963,6 +984,14 @@ export function StartScreen({ haCatalog, onOpenProject }: StartScreenProps) {
               >
                 Import JSON
               </button>
+              <a
+                href="https://github.com/victorbrndls/esphome-canvas"
+                target="_blank"
+                rel="noreferrer"
+                className="transition hover:text-[#07060c] hover:underline"
+              >
+                GitHub
+              </a>
             </div>
           </div>
         </div>

@@ -17,13 +17,13 @@ ESPHome Canvas maps 14 Home Assistant domains across 10 LVGL tile types (`1×1`,
 | `toggle` | `light`, `switch`, `input_boolean`, `automation` | Tap to switch on or off and sync state from Home Assistant. |
 | `dimmer` | `light` (dimmable) | `1×1` tiles toggle on tap and open a brightness, Kelvin, and RGB modal on a 400 ms hold. `2×1` and `2×2` tiles add an inline brightness slider. |
 | `cover` | `cover` | Open, Stop, and Close buttons with a 0–100% position slider when supported. Garage doors and gates support hold-to-confirm or 4-digit PIN protection. |
-| `climate` | `climate` | Displays current and target temperature with an interactive thermostat modal for setpoint and HVAC mode changes. |
+| `climate` | `climate` | Displays current and target temperature. `1×1` tiles open a thermostat modal; `2×1` and `2×2` tiles add inline setpoint steppers, HVAC mode buttons, and a `2×2` arc dial. |
 | `fan` | `fan` | Power toggle with speed percentage, oscillation, and preset mode controls. |
 | `lock` | `lock` | Shows locked/unlocked state with hold-to-confirm or 4-digit PIN confirmation before toggling. |
-| `media` | `media_player` | Shows playback state with play/pause and transport controls. |
+| `media` | `media_player` | `1×1` tiles toggle play/pause; `2×1` tiles add previous, play/pause, and next controls; `2×2` tiles add mute and an inline volume slider. |
 | `sensor` | `sensor`, `binary_sensor` | Large value and unit readout, optional bar or arc gauges, warning and critical thresholds, active alert highlights, and relative or clock timestamps. |
 | `action` | `scene`, `script`, `button` | Single-tap trigger with on-screen press confirmation. |
-| `page_nav` | Built-in widget | Navigates between panel pages alongside the bottom page tab bar (up to 8 pages). |
+| `page_nav` | Built-in widget | Navigates to a target, next, or previous page alongside horizontal swipe gestures and top-header page controls (up to 8 pages). |
 
 ### Editor & Firmware Features
 
@@ -47,6 +47,8 @@ The Guition `ESP32-4848S040C_I` preset exports a standalone ESP-IDF configuratio
 
 ### 1. Run the editor locally
 
+Requires **Node.js 20.19+** (or **22.12+**).
+
 ```sh
 git clone https://github.com/victorbrndls/esphome-canvas.git
 cd esphome-canvas
@@ -67,8 +69,8 @@ You can connect real entities at any time or design offline using the built-in m
 ### 3. Export & flash with ESPHome
 
 1. Click **Export ZIP** in the editor top bar to download `<project>-firmware.zip` containing `panel.yaml` and `secrets.yaml.example` (or **Export YAML** for `panel.yaml` alone).
-2. Copy `secrets.yaml.example` to `secrets.yaml` in the same folder and fill in `wifi_ssid` and `wifi_password` (plus your `!secret` API key or `panel_pin` if enabled).
-3. Validate and flash with the ESPHome CLI (ESPHome fetches `Inter` from Google Fonts and `materialdesignicons-webfont.ttf` `v7.4.47` during compilation):
+2. Copy `secrets.yaml.example` to `secrets.yaml` in the same folder and fill in your 2.4 GHz `wifi_ssid` and `wifi_password` (plus your `!secret` API key or `panel_pin` if enabled).
+3. Validate and flash with the ESPHome CLI (`2024.11+` recommended; ESPHome fetches `Inter` from Google Fonts and `materialdesignicons-webfont.ttf` `v7.4.47` during compilation):
 
 ```sh
 esphome config panel.yaml

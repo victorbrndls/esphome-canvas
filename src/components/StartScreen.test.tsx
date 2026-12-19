@@ -81,6 +81,11 @@ describe('StartScreen', () => {
     expect(container.textContent).toContain('GUITION 4.0" · 480×480 · LIVE SIMULATOR');
     expect(container.textContent).toContain('Set up a panel in three steps.');
     expect(container.textContent).toContain('Controls that feel familiar from across the room.');
+    expect(container.textContent).toContain('Thermostats & HVAC');
+    expect(container.textContent).toContain('light · switch · input_boolean · automation');
+    expect(
+      container.querySelector('a[href="https://github.com/victorbrndls/esphome-canvas"]')
+    ).not.toBeNull();
     expect(container.textContent).toContain('Guition 4.0" Square');
     expect(container.textContent).toContain('WT32-SC01 Plus');
     expect(container.textContent).toContain('Waveshare 5.0" Touch');

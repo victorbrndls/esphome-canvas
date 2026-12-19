@@ -249,7 +249,8 @@ describe('NewProjectModal 3-step onboarding', () => {
     await act(async () => {
       findButtonByText(container, 'HACS').click();
     });
-    expect(container.textContent).toContain('TODO · COMING SOON');
+    expect(container.textContent).toContain('HACS CUSTOM PANEL');
+    expect(container.textContent).not.toContain('TODO');
 
     await act(async () => {
       findButtonByText(container, 'Entity Snapshot').click();
